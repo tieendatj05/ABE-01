@@ -56,11 +56,25 @@ Máy chủ demo bấm-là-chạy (Windows): `Chay-Demo-KSK-Moi.cmd`, rồi mở 
 
 > Chạy toàn bộ `vitest` song song trên máy yếu có thể làm vài test hết giờ; chạy từng file hoặc thêm `--no-file-parallelism`.
 
+## Ảnh mẫu để chạy thử (10 người mỗi loại)
+
+Bộ ảnh mẫu nằm ở thư mục [`du-lieu-anh-mau/`](du-lieu-anh-mau/) (khoảng 260 MB, toàn bộ là ảnh công khai CC BY 4.0 của người lạ, đã ẩn danh):
+
+| Thư mục | Nội dung |
+|---|---|
+| `du-lieu-anh-mau/UPENN-GBM-00001` … `UPENN-GBM-00010` | MRI não DICOM của **10 bệnh nhân** (mỗi người 2 chuỗi: FLAIR và T1 sau tiêm thuốc) |
+| `du-lieu-anh-mau/anh-mat/` | **10 ảnh mặt** chính diện (dùng để thử tự chia vùng theo khoa) |
+| `du-lieu-anh-mau/xquang-rang/` | **10 phim X-quang răng** toàn hàm |
+
+Muốn nạp MRI vào máy chủ demo: đặt `UPENN_OUT=du-lieu-anh-mau` rồi chạy `npx tsx app/test-ui/anh-upenn-demo.ts` (thêm `--ke-hoach` để chỉ xem kế hoạch). Ảnh mặt và X-quang tải lên bằng giao diện (tab **Ảnh CT/MRI**). Hướng dẫn từng bước, nguồn và cách trích dẫn: [`du-lieu-anh-mau/README.md`](du-lieu-anh-mau/README.md).
+Bộ đầy đủ (hàng chục GB) **không** nằm trong repo; link tải ở cuối file hướng dẫn đó.
+
 ## Không nằm trong repo
 
-Dữ liệu chạy (`data-research/`), bản đóng gói (`release/`), ảnh y khoa tải từ TCIA, tài khoản mẫu kèm mật khẩu, bí mật MFA.
+Dữ liệu chạy (`data-research/`), danh sách tài khoản mẫu kèm mật khẩu (`TAI_KHOAN_NHAN_VIEN_DEMO.md`), bản đóng gói đầy đủ (`release/`), bộ ảnh y khoa đầy đủ (chỉ có 10 người mẫu ở trên).
+Thư mục `data-demo/` và tệp `.demo-mfa.json` **có trong repo** (dữ liệu và bí mật MFA của môi trường demo, dùng một lần): đừng dùng lại cho hệ thống thật. Các bản build (`app/web/dist/`, `security/storage/target/`) cũng được đưa lên để chạy thử không cần dựng lại.
 Ảnh chữ ký minh hoạ của bác sĩ (`app/web/src/data/chuky/*.png`, lấy từ danh mục mẫu KSK) **có trong repo**; chữ ký có giá trị trong app là chữ ký số ECDSA, không phụ thuộc vào ảnh này. Mật khẩu của tài khoản mẫu dùng trong test nằm trong mã (`security/src/deploy/research-stack.ts`) — **chỉ để chạy thử**, đừng dùng cho hệ thống thật.
 
 ## Giới hạn đã biết
 
-Khoá/bản mã đã sao chép vẫn mở được dữ liệu cũ (đặc tính của ABE); app web phục vụ qua HTTP không có SRI; 3 nút cấp khoá chạy chung một máy trong demo. Chi tiết và cách tái hiện: mục 9 và 13.4 của báo cáo.
+Khoá/bản mã đã sao chép vẫn mở được dữ liệu cũ (đặc tính của ABE); app web từ máy khác được chuyển sang HTTPS (cổng 5443) và có SRI + CSP, nhưng từ chính máy chủ vẫn dùng HTTP loopback; 3 nút cấp khoá chạy chung một máy trong demo. Chi tiết và cách tái hiện: mục 9 và 13.4 của báo cáo.

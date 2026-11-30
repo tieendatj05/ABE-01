@@ -24,3 +24,7 @@ TAI_KHOAN_NHAN_VIEN_DEMO.md
 
 # Bí mật TOTP của tài khoản MẪU (demo) — không đưa vào git
 .demo-mfa.json
+
+# File tạm của Office / trình soạn thảo
+~$*
+*.tmp
