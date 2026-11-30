@@ -8,13 +8,14 @@
 //   RESEARCH_NO_BROWSER=1, RESEARCH_NO_CERT=1 (không tin CA/không mở trình duyệt: dùng khi kiểm thử).
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { X509Certificate, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, createReadStream } from 'node:fs';
-import { createServer } from 'node:http';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { hostname, networkInterfaces } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { isLanPeer } from '../network/lan.js';
 import { BYT_PORT, bytPublicKey, startGateway } from './byt.js';
+import { serveStatic } from './static-server.js';
+import { WEB_CSP } from './web-headers.js';
 import type { DevTls } from './devtls.js';
 import { DEMO_USERS, startResearchStack } from './research-stack.js';
 
@@ -23,6 +24,7 @@ const dataDir = resolve(env.RESEARCH_DATA_DIR ?? 'data-research');
 const SPRING_PORT = Number(env.RESEARCH_PORT ?? 8443);
 const UI_PORT = Number(env.RESEARCH_UI_PORT ?? 5175);          // trang đối chiếu A/B của nghiên cứu
 const WEB_PORT = Number(env.RESEARCH_WEB_PORT ?? 5180);        // APP NHÂN VIÊN (app/web) chạy trong trình duyệt, dùng tài khoản email + mật khẩu
+const WEB_HTTPS_PORT = Number(env.RESEARCH_WEB_HTTPS_PORT ?? 5443);   // cùng app đó qua HTTPS: máy khác trong mạng bị chuyển hướng sang đây (chỉ chính máy chủ được dùng HTTP ở cổng trên)
 const BYT_PORT_USED = Number(env.RESEARCH_BYT_PORT ?? BYT_PORT);         // CỔNG LIÊN THÔNG BỘ Y TẾ (mô phỏng): nhận bản ghi đã mã hoá + trả biên nhận; thiếu cổng này thì "Chưa liên thông" mãi không giảm
 const LOOKUP_PORT = Number(env.RESEARCH_LOOKUP_PORT ?? 5174);  // APP TRA CỨU SỨC KHỎE (app/parent): chỉ đọc, giao diện điện thoại, tự cập nhật khi máy khác nhập liệu
 // Cổng nút mặc định 9101-9103 (KHÔNG trùng 9001-9003 của KSK.exe/bản demo cũ để hai hệ thống chạy song song được).
@@ -66,24 +68,13 @@ function ensureBuilt() {
     execFileSync(process.execPath, [resolve('node_modules/vite/bin/vite.js'), 'build', '--config', 'app/parent/vite.config.ts'], { stdio: 'inherit' });
   }
   const web = resolve('app/web/dist/index.html');
-  if (!existsSync(web) || statSync(web).mtimeMs < Math.max(newest(resolve('app/web/src')), newest(resolve('security/src/client')), newest(resolve('security/src/research')))) {
-    log('Đang build app nhân viên...');
-    execFileSync(process.execPath, [resolve('node_modules/vite/bin/vite.js'), 'build', '--config', 'app/web/vite.config.ts'], { stdio: 'inherit', env: { ...env, MEDABE_EDITION: 'user' } });
+  // --mode web: bản chạy trong TRÌNH DUYỆT, có SRI (integrity=sha384) cho mã JS/CSS; build cũ chưa có SRI cũng được dựng lại.
+  if (!existsSync(web) || !readFileSync(web, 'utf8').includes('integrity=') || statSync(web).mtimeMs < Math.max(newest(resolve('app/web/src')), newest(resolve('security/src/client')), newest(resolve('security/src/research')))) {
+    log('Đang build app nhân viên (kèm SRI)...');
+    execFileSync(process.execPath, [resolve('node_modules/vite/bin/vite.js'), 'build', '--config', 'app/web/vite.config.ts', '--mode', 'web'], { stdio: 'inherit', env: { ...env, MEDABE_EDITION: 'user' } });
   }
 }
 
-/** Phục vụ một thư mục tĩnh (chỉ cho mạng nội bộ). */
-function serveStatic(dir: string, port: number) {
-  return createServer((req, res) => {
-    if (!isLanPeer(req.socket.remoteAddress ?? '')) { res.writeHead(403).end('LAN_ONLY'); return; }
-    let p = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
-    if (p === '/') p = '/index.html';
-    const f = join(dir, p);
-    if (!f.startsWith(dir) || !existsSync(f) || statSync(f).isDirectory()) { res.writeHead(404).end(); return; }
-    res.writeHead(200, { 'content-type': MIME[extname(f)] ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
-    createReadStream(f).pipe(res);
-  }).listen(port, '0.0.0.0');
-}
 
 /** Tin CA nội bộ trên MÁY NÀY (kho Windows của người dùng hiện tại; hỏi xác nhận một lần). Khoá riêng của CA đã bị xoá sau khi cấp chứng chỉ máy chủ. */
 function ensureCaTrusted(caFile: string, caPem: string) {
@@ -96,7 +87,6 @@ function ensureCaTrusted(caFile: string, caPem: string) {
   if (r.status !== 0) log('(!) Chưa cài được CA: trình duyệt sẽ báo lỗi chứng chỉ. Cài thủ công tệp ' + caFile + ' vào "Trusted Root Certification Authorities".');
 }
 
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
 async function main() {
   if (await open(SPRING_PORT)) {
@@ -105,7 +95,7 @@ async function main() {
     return;
   }
   const busy: number[] = [];
-  for (const p of [n1, n2, n3, UI_PORT, WEB_PORT, LOOKUP_PORT, BYT_PORT_USED]) if (await open(p)) busy.push(p);
+  for (const p of [n1, n2, n3, UI_PORT, WEB_PORT, WEB_HTTPS_PORT, LOOKUP_PORT, BYT_PORT_USED]) if (await open(p)) busy.push(p);
   if (busy.length) throw new Error(`Cổng ${busy.join(', ')} đang được chương trình khác dùng (có thể là một máy chủ cũ/KSK.exe). Hãy tắt chương trình đó hoặc đổi cổng bằng RESEARCH_NODE_PORTS / RESEARCH_WEB_PORT / RESEARCH_LOOKUP_PORT / RESEARCH_UI_PORT.`);
   ensureBuilt();
   mkdirSync(dataDir, { recursive: true });
@@ -198,14 +188,15 @@ Mat khau TAM: ${tmp}
   ensureCaTrusted(stack.caFile, stack.caPem);
 
   const ui = serveStatic(resolve('app/research/dist'), UI_PORT);
-  const web = serveStatic(resolve('app/web/dist'), WEB_PORT);
+  const web = serveStatic(resolve('app/web/dist'), WEB_PORT, { csp: WEB_CSP, tls: gwTls, httpsPort: WEB_HTTPS_PORT });
   const lookup = serveStatic(resolve('app/parent/dist'), LOOKUP_PORT);
 
   const url = `http://localhost:${UI_PORT}`;
   const webUrl = `http://localhost:${WEB_PORT}`;
   log('\n================ MÁY CHỦ MEDABE ĐÃ SẴN SÀNG ================');
   log(`APP NHÂN VIÊN (trình duyệt) : ${webUrl}   ← đăng nhập bằng email + mật khẩu do quản trị cấp`);
-  for (const ip of lanIps) log(`  từ máy khác trong mạng    : http://${ip}:${WEB_PORT}   (máy khác cần tin CA ${stack.caFile} và mở cổng ${SPRING_PORT}, ${n1}-${n3}, ${WEB_PORT} trên tường lửa)`);
+  log(`  cùng app qua HTTPS         : https://localhost:${WEB_HTTPS_PORT}   (máy khác trong mạng mở http://… sẽ được TỰ CHUYỂN sang HTTPS)`);
+  for (const ip of lanIps) log(`  từ máy khác trong mạng    : https://${ip}:${WEB_HTTPS_PORT}   (máy khác cần tin CA ${stack.caFile} và mở cổng ${SPRING_PORT}, ${n1}-${n3}, ${WEB_PORT}, ${WEB_HTTPS_PORT} trên tường lửa)`);
   log(`APP TRA CỨU SỨC KHỎE      : http://localhost:${LOOKUP_PORT}   ← chỉ đọc, giao diện điện thoại, tự cập nhật khi máy khác nhập${lanIps.length ? ' (máy khác/điện thoại cùng mạng: http://' + lanIps[0] + ':' + LOOKUP_PORT + ')' : ''}`);
   log(`App desktop KSK.exe         : nhập địa chỉ máy chủ ${stack.baseUrl.replace('127.0.0.1', lanIps[0] ?? 'localhost')} ở mục "Máy chủ" của màn đăng nhập (cần bản KSK.exe đã đóng gói lại)`);
   log(`Trang đối chiếu nghiên cứu  : ${url}`);

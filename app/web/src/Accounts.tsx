@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertsPanel, StatusPill, classify, summarize, useNewHighAlert, type AuditRow } from './Alerts.js';
 import { session } from './session.js';
 import { log, run } from './ui.js';
 
@@ -19,6 +20,8 @@ const khoaLabel = (csv: string | null) => csv ? csv.split(',').map((k) => KHOAS.
 function KhoaPick({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   return <span className="khoapick">{KHOAS.map(([k, l]) => <label key={k} style={{ flex: 'none', marginRight: 10 }}><input type="checkbox" style={{ minWidth: 0 }} checked={value.includes(k)} onChange={(e) => onChange(e.target.checked ? [...value, k] : value.filter((x) => x !== k))} /> {l}</label>)}</span>;
 }
+type Tab = 'acc' | 'alerts' | 'dev' | 'epoch' | 'time' | 'remote' | 'log';
+const TABS: [Tab, string][] = [['acc', 'Tài khoản'], ['alerts', 'Cảnh báo'], ['dev', 'Máy (thiết bị)'], ['epoch', 'Quyền ABE'], ['time', 'Giờ làm việc'], ['remote', 'Truy cập từ xa'], ['log', 'Nhật ký']];
 const DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const DAY_LABEL: Record<string, string> = { MON: 'Thứ 2', TUE: 'Thứ 3', WED: 'Thứ 4', THU: 'Thứ 5', FRI: 'Thứ 6', SAT: 'Thứ 7', SUN: 'Chủ nhật' };
 const fmt = (iso: string) => new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
@@ -31,7 +34,10 @@ export function Accounts() {
   const [temp, setTemp] = useState<{ who: string; pw: string } | null>(null);
   const [sched, setSched] = useState<{ version: number; days: Record<string, Day> } | null>(null);
   const [reason, setReason] = useState('');
-  const [audit, setAudit] = useState<{ ts: string; actor: string; action: string; detail: string }[]>([]);
+  const [tab, setTab] = useState<Tab>('acc');
+  const [auditAll, setAuditAll] = useState<AuditRow[]>([]);          // 1000 dòng gần nhất: để phân loại cảnh báo
+  const [auditReady, setAuditReady] = useState(false);
+  const [now, setNow] = useState(Date.now());
   const [chain, setChain] = useState<boolean | null>(null);
   const [remote, setRemote] = useState<{ enabled: boolean; publicUrl: string | null } | null>(null);
   const [reqs, setReqs] = useState<PwReq[]>([]);
@@ -39,17 +45,25 @@ export function Accounts() {
   const [epoch, setEpoch] = useState<{ tag: string; counters: Record<string, number> } | null>(null);   // phiên bản thuộc tính hiện hành (tăng khi gỡ khoa / hạn chế tài khoản)
   const [adminMfa, setAdminMfa] = useState(false);       // máy chủ bắt buộc MFA cho Quản trị => có nút Đặt lại MFA cho quản trị khác
 
+  const loadAudit = useCallback(async () => {
+    const a = await c.api<{ chain: { ok: boolean }; records: AuditRow[] }>('GET', '/api/v2/admin/audit?limit=1000');
+    setAuditAll(a.records); setChain(a.chain.ok); setAuditReady(true); setNow(Date.now());
+  }, [c]);
   const refresh = useCallback(async () => {
     setUsers(await c.api<User[]>('GET', '/api/v2/admin/users'));
     setSched(await c.api('GET', '/api/v2/admin/schedule'));
-    const a = await c.api<{ chain: { ok: boolean }; records: typeof audit }>('GET', '/api/v2/admin/audit?limit=40');
-    setAudit(a.records.slice().reverse()); setChain(a.chain.ok);
+    await loadAudit();
     setRemote(await c.api('GET', '/api/v2/admin/remote'));
     setReqs(await c.api<PwReq[]>('GET', '/api/v2/admin/password-requests'));
     setDevs(await c.api<Dev[]>('GET', '/api/v2/admin/devices'));
     setAdminMfa((await c.mfaStatus()).required);
     setEpoch(await c.epochs());
-  }, [c]);
+  }, [c, loadAudit]);
+  // Cảnh báo bảo mật: đọc lại nhật ký mỗi 20 giây (kể cả khi đang ở tab khác) để dải trạng thái và thông báo luôn mới.
+  useEffect(() => {
+    const t = setInterval(() => { void loadAudit().catch(() => undefined); }, 20_000);
+    return () => clearInterval(t);
+  }, [loadAudit]);
   // Có người vừa bấm "Quên mật khẩu": cập nhật danh sách sau vài giây, không bắt quản trị tải lại trang.
   useEffect(() => {
     const t = setInterval(() => { void c.api<PwReq[]>('GET', '/api/v2/admin/password-requests').then(setReqs).catch(() => undefined); }, 8000);
@@ -67,6 +81,12 @@ export function Accounts() {
     void run(on ? 'Bật truy cập từ xa' : 'Tắt truy cập từ xa', async () => { setRemote(await c.api('PUT', '/api/v2/admin/remote', { enabled: on })); });
   };
   useEffect(() => { void run('Tải danh sách tài khoản', refresh); }, [refresh]);
+  const names = useMemo(() => new Map(users.map((u) => [u.userId, u.username])), [users]);
+  const alerts = useMemo(() => classify(auditAll, names), [auditAll, names]);
+  const sum = useMemo(() => summarize(alerts, chain, now), [alerts, chain, now]);
+  const badge = useMemo(() => alerts.filter((a) => a.level !== 'info' && now - a.t <= 24 * 3_600_000).length, [alerts, now]);
+  const audit = useMemo(() => auditAll.slice().reverse().slice(0, 200), [auditAll]);
+  const { fresh, clear: clearFresh } = useNewHighAlert(alerts, auditReady);
 
   const create = () => run('Tạo tài khoản', async () => {
     setTemp(null);
@@ -114,7 +134,17 @@ Xoá bí mật xác thực hai lớp, đăng xuất mọi phiên. Tài khoản s
   });
 
   return (
-    <div className="pagebody">
+    <div className="pagebody adm">
+      <header className="adm-head">
+        <h1>Quản trị hệ thống</h1>
+        <StatusPill s={sum} onOpen={() => setTab('alerts')} />
+      </header>
+      {fresh && <p className="adm-fresh" role="alert">🔴 <b>Cảnh báo mới:</b> {fresh.title} ({fresh.who}, {fmt(fresh.ts)}) <button type="button" className="mini2" onClick={() => { setTab('alerts'); clearFresh(); }}>Xem</button> <button type="button" className="mini2" onClick={clearFresh}>Bỏ qua</button></p>}
+      <nav className="adm-tabs" role="tablist" aria-label="Mục quản trị">
+        {TABS.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}{k === 'alerts' && badge > 0 ? <span className={`adm-badge adm-${sum.level}`}>{badge}</span> : null}{k === 'acc' && reqs.length > 0 ? <span className="adm-badge adm-warn">{reqs.length}</span> : null}</button>)}
+      </nav>
+
+      {tab === 'acc' && <>
       <section>
         <h2>Cấp tài khoản cho nhân viên mới</h2>
         <p style={{ marginTop: 0 }}>Công ty cấp <b>email + mật khẩu tạm</b>. Nhân viên đăng nhập, <b>tự đặt mật khẩu mới</b> ở lần đầu — sau đó quản trị không còn biết mật khẩu. Vai trò và khoa do quản trị chọn tại đây; nhân viên không tự chọn quyền.</p>
@@ -129,16 +159,6 @@ Xoá bí mật xác thực hai lớp, đăng xuất mọi phiên. Tài khoản s
         {form.role === 'GIAM_SAT' && <p className="warnbar" role="note">⚠ Vai trò <b>Giám sát đọc được TẤT CẢ hồ sơ mới</b> (kể cả ảnh gốc) nên bị siết chặt: mật khẩu tối thiểu <b>14 ký tự</b>, chỉ <b>1 thiết bị</b>, phiên tự hết sau <b>10 phút</b> không thao tác, <b>không dùng qua Internet</b>, mỗi lần tra cứu phải <b>nhập lý do</b> và được ghi nhật ký. Tài khoản chỉ dùng được sau khi <b>một quản trị viên KHÁC</b> bấm Duyệt (kể cả khi cấp lại mật khẩu hay mở khóa). Chỉ tạo khi thật cần.</p>}
         {form.role === 'NHAP_LIEU' && <p className="hint">Người nhập liệu <b>đọc lại được mọi thứ do chính tài khoản này nhập</b> (kể cả nhiều khoa, kể cả đăng nhập ở máy khác) nhưng không đọc dữ liệu người khác nhập.</p>}
         {temp && <p className="warnbar" role="status"><b>Mật khẩu tạm của {temp.who}:</b> <code style={{ userSelect: 'all', fontSize: 16 }}>{temp.pw}</code><br /><small>Chỉ hiển thị MỘT lần. Hãy đưa cho nhân viên ngay.</small></p>}
-      </section>
-
-      <section>
-        <h2>Truy cập từ xa (Internet)</h2>
-        <p style={{ marginTop: 0 }}>Mặc định <b>TẮT</b>: chỉ dùng được trong mạng nội bộ. Khi bật, máy chủ mở một đường hầm HTTPS ra Internet; nhân viên ở bất cứ đâu nhập <b>địa chỉ bên dưới</b> vào mục "Máy chủ" ở màn đăng nhập. Chỉ người ngồi ở máy chủ/mạng nội bộ mới bật/tắt được. Cần cài sẵn <code>cloudflared</code> trên máy chủ; địa chỉ tạm thời <b>đổi mỗi lần bật</b>.</p>
-        <div className="row" style={{ alignItems: 'center' }}>
-          <b>{remote?.enabled ? (remote.publicUrl ? '● ĐANG BẬT' : '… đang mở đường hầm') : '○ Đang tắt'}</b>
-          <button onClick={toggleRemote}>{remote?.enabled ? 'Tắt truy cập từ xa' : 'Bật truy cập từ xa'}</button>
-        </div>
-        {remote?.publicUrl && <p className="warnbar"><b>Địa chỉ cho nhân viên ở ngoài:</b> <code style={{ userSelect: 'all', fontSize: 15 }}>{remote.publicUrl}</code></p>}
       </section>
 
       {reqs.length > 0 && (
@@ -165,22 +185,18 @@ Xoá bí mật xác thực hai lớp, đăng xuất mọi phiên. Tài khoản s
               <td>{u.username}</td><td>{u.displayName}</td><td>{ROLE_LABEL[u.role] ?? u.role}</td><td>{edit?.id === u.userId ? <><KhoaPick value={edit.khoas} onChange={(v) => setEdit({ id: u.userId, khoas: v })} /> <button className="mini2" onClick={() => void saveKhoa(u)}>Lưu</button> <button className="mini2" onClick={() => setEdit(null)}>Hủy</button></> : khoaLabel(u.khoa)}</td>
               <td style={{ maxWidth: 230 }}>{(u.attributes ?? []).length ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{(u.attributes ?? []).map((a) => { const n = a.replace('MED:', ''); const own = n.startsWith('Author:'); return <span key={a} className="tag" title={own ? 'Thuộc tính TÁC GIẢ: chỉ của chính tài khoản này (' + n.slice(7) + ')' : 'Phiên bản hiện hành: #' + (epoch?.tag ?? '?') + '.' + (epoch?.counters[a] ?? 0)}>{own ? 'Author' : n}</span>; })}</div> : <small className="muted">không có (không giải mã được gì)</small>}</td>
               <td>{u.status === 'ACTIVE' ? 'Đang hoạt động' : u.status === 'PENDING_APPROVAL' ? <span className="warn">⏳ Chờ quản trị KHÁC duyệt</span> : u.status === 'RESTRICTED' ? <span className="bad" style={{ display: 'inline-block', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'bottom' }} title={`Hạn chế bởi ${u.restrictedBy ?? '?'} lúc ${u.restrictedAt ?? '?'}${u.restrictReason ? ` — Lý do: ${u.restrictReason}` : ''}`}>⛔ Bị hạn chế{u.restrictReason ? `: ${u.restrictReason}` : ''}</span> : <span className="bad">Đã khóa</span>}{u.mustChangePassword && <span className="warn"> · chờ nhân viên đổi mật khẩu tạm</span>}</td>
-              <td>{u.status === 'PENDING_APPROVAL'
+              <td className="adm-actions">{u.status === 'PENDING_APPROVAL'
                 ? <><button className="mini2" disabled={u.requestedBy === c.s.account?.userId} title={u.requestedBy === c.s.account?.userId ? 'Bạn là người đã yêu cầu; cần một quản trị viên khác duyệt' : ''} onClick={() => approve(u)}>Duyệt</button> <button className="mini2" onClick={() => void toggle({ ...u, status: 'ACTIVE' })}>Từ chối (khóa)</button></>
                 : u.status === 'RESTRICTED' ? null   /* bị hạn chế: chỉ "Khôi phục" (có lý do), không "Mở khóa" thẳng */
-                : <button className="mini2" onClick={() => void toggle(u)}>{u.status === 'ACTIVE' ? 'Khóa' : 'Mở khóa'}</button>}{u.status === 'ACTIVE' &&u.userId !== c.s.account?.userId && <> <button className="mini2" title="Nghi tài khoản bị chiếm: giảm xuống chỉ còn quyền tác giả" onClick={() => restrict(u)}>Hạn chế</button> <button className="mini2" title="Ghi một tín hiệu rủi ro vào nhật ký (giả lập), chưa đổi quyền" onClick={() => riskSignal(u)}>Báo rủi ro</button></>}{u.status === 'RESTRICTED' && <> <button className="mini2" onClick={() => restore(u)}>Khôi phục</button></>} <button className="mini2" onClick={() => reset(u)}>Cấp lại mật khẩu</button>{(u.role === 'GIAM_SAT' || (adminMfa && u.role === 'QUAN_TRI' && u.userId !== c.s.account?.userId)) && <> <button className="mini2" onClick={() => resetMfa(u)}>Đặt lại MFA</button></>}{WITH_KHOA.includes(u.role) && <> <button className="mini2" onClick={() => setEdit({ id: u.userId, khoas: u.khoa ? u.khoa.split(',') : [] })}>Sửa khoa</button></>}</td>
+                : <button className={u.status === 'ACTIVE' ? 'mini2 risky' : 'mini2'} onClick={() => void toggle(u)}>{u.status === 'ACTIVE' ? 'Khóa' : 'Mở khóa'}</button>}{u.status === 'ACTIVE' &&u.userId !== c.s.account?.userId && <> <button className="mini2 risky" title="Nghi tài khoản bị chiếm: giảm xuống chỉ còn quyền tác giả" onClick={() => restrict(u)}>Hạn chế</button> <button className="mini2" title="Ghi một tín hiệu rủi ro vào nhật ký (giả lập), chưa đổi quyền" onClick={() => riskSignal(u)}>Báo rủi ro</button></>}{u.status === 'RESTRICTED' && <> <button className="mini2" onClick={() => restore(u)}>Khôi phục</button></>} <button className="mini2" onClick={() => reset(u)}>Cấp lại mật khẩu</button>{(u.role === 'GIAM_SAT' || (adminMfa && u.role === 'QUAN_TRI' && u.userId !== c.s.account?.userId)) && <> <button className="mini2" onClick={() => resetMfa(u)}>Đặt lại MFA</button></>}{WITH_KHOA.includes(u.role) && <> <button className="mini2" onClick={() => setEdit({ id: u.userId, khoas: u.khoa ? u.khoa.split(',') : [] })}>Sửa khoa</button></>}</td>
             </tr>))}</tbody>
         </table>
       </section>
+      </>}
 
-      <section>
-        <h2>Phiên bản thuộc tính (epoch) hiện hành{epoch ? ' — tuần ' + epoch.tag : ''}</h2>
-        <p style={{ marginTop: 0 }}>Mỗi thuộc tính ABE có phiên bản <code>#tuần.bộ đếm</code>. Khoá giải mã gắn với phiên bản. <b>Bộ đếm tăng</b> khi gỡ khoa của một bác sĩ hoặc hạn chế một tài khoản: dữ liệu mới và dữ liệu được bọc lại sau đó dùng phiên bản mới nên <b>khoá cũ không mở được</b>. Bản mã đã sao chép từ trước kèm khoá cũ thì vẫn mở được (ABE không rút lại khoá đã cấp).</p>
-        {epoch && Object.keys(epoch.counters).length > 0
-          ? <table className="grid small"><thead><tr><th>Thuộc tính</th><th>Bộ đếm</th></tr></thead><tbody>{Object.entries(epoch.counters).sort().map(([k, v]) => <tr key={k}><td>{k.replace('MED:', '')}</td><td>{v}</td></tr>)}</tbody></table>
-          : <p className="muted">Chưa có thu hồi nào: mọi thuộc tính ở bộ đếm 0.</p>}
-      </section>
+      {tab === 'alerts' && <AlertsPanel s={sum} chainOk={chain} onRefresh={() => void run('Cập nhật cảnh báo', loadAudit)} />}
 
+      {tab === 'dev' && (
       <section>
         <h2>Máy (thiết bị) đã đăng ký</h2>
         <p style={{ marginTop: 0 }}>Mỗi tài khoản chỉ đăng ký được số máy tối đa (Giám sát: 1 máy). Nhân viên báo <b>"đã đủ số máy"</b> khi đăng nhập trên máy mới: thu hồi máy cũ/mất của họ ở đây.</p>
@@ -195,7 +211,19 @@ Xoá bí mật xác thực hai lớp, đăng xuất mọi phiên. Tài khoản s
         })}
         {!devs.some((d) => d.status === 'ACTIVE') && <p className="muted">Chưa có máy nào đăng ký.</p>}
       </section>
+      )}
 
+      {tab === 'epoch' && (
+      <section>
+        <h2>Phiên bản thuộc tính (epoch) hiện hành{epoch ? ' — tuần ' + epoch.tag : ''}</h2>
+        <p style={{ marginTop: 0 }}>Mỗi thuộc tính ABE có phiên bản <code>#tuần.bộ đếm</code>. Khoá giải mã gắn với phiên bản. <b>Bộ đếm tăng</b> khi gỡ khoa của một bác sĩ hoặc hạn chế một tài khoản: dữ liệu mới và dữ liệu được bọc lại sau đó dùng phiên bản mới nên <b>khoá cũ không mở được</b>. Bản mã đã sao chép từ trước kèm khoá cũ thì vẫn mở được (ABE không rút lại khoá đã cấp).</p>
+        {epoch && Object.keys(epoch.counters).length > 0
+          ? <table className="grid small"><thead><tr><th>Thuộc tính</th><th>Bộ đếm</th></tr></thead><tbody>{Object.entries(epoch.counters).sort().map(([k, v]) => <tr key={k}><td>{k.replace('MED:', '')}</td><td>{v}</td></tr>)}</tbody></table>
+          : <p className="muted">Chưa có thu hồi nào: mọi thuộc tính ở bộ đếm 0.</p>}
+      </section>
+      )}
+
+      {tab === 'time' && (
       <section>
         <h2>Lịch giờ làm việc (giờ Asia/Ho_Chi_Minh){sched && ` — phiên bản ${sched.version}`}</h2>
         <p style={{ marginTop: 0 }}>Ngoài khung giờ: đọc, ghi, import và xin khóa bị chặn ở máy chủ (cả phiên đang đăng nhập). Quản trị vẫn chỉnh được lịch. Mở: mở ≤ giờ &lt; đóng.</p>
@@ -207,13 +235,28 @@ Xoá bí mật xác thực hai lớp, đăng xuất mọi phiên. Tài khoản s
           </div>); })}
         <div className="row"><input placeholder="Lý do thay đổi (bắt buộc, ≥5 ký tự)" value={reason} onChange={(e) => setReason(e.target.value)} /><button disabled={reason.trim().length < 5} onClick={() => void saveSched()}>Lưu lịch</button></div>
       </section>
+      )}
 
+      {tab === 'remote' && (
+      <section>
+        <h2>Truy cập từ xa (Internet)</h2>
+        <p style={{ marginTop: 0 }}>Mặc định <b>TẮT</b>: chỉ dùng được trong mạng nội bộ. Khi bật, máy chủ mở một đường hầm HTTPS ra Internet; nhân viên ở bất cứ đâu nhập <b>địa chỉ bên dưới</b> vào mục "Máy chủ" ở màn đăng nhập. Chỉ người ngồi ở máy chủ/mạng nội bộ mới bật/tắt được. Cần cài sẵn <code>cloudflared</code> trên máy chủ; địa chỉ tạm thời <b>đổi mỗi lần bật</b>.</p>
+        <div className="row" style={{ alignItems: 'center' }}>
+          <b>{remote?.enabled ? (remote.publicUrl ? '● ĐANG BẬT' : '… đang mở đường hầm') : '○ Đang tắt'}</b>
+          <button onClick={toggleRemote}>{remote?.enabled ? 'Tắt truy cập từ xa' : 'Bật truy cập từ xa'}</button>
+        </div>
+        {remote?.publicUrl && <p className="warnbar"><b>Địa chỉ cho nhân viên ở ngoài:</b> <code style={{ userSelect: 'all', fontSize: 15 }}>{remote.publicUrl}</code></p>}
+      </section>
+      )}
+
+      {tab === 'log' && (
       <section>
         <h2>Nhật ký (chuỗi băm {chain === null ? '…' : chain ? <span className="ok">TOÀN VẸN</span> : <span className="bad">BỊ SỬA</span>})</h2>
-        <div style={{ maxHeight: 240, overflow: 'auto', font: '12px Consolas, monospace' }}>
+        <div style={{ maxHeight: 520, overflow: 'auto', font: '12px Consolas, monospace' }}>
           {audit.map((a, i) => <div key={i}><span style={{ color: '#5d6b79' }}>{fmt(a.ts)}</span> <b>{a.actor.slice(0, 10)}</b> {a.action} — {a.detail}</div>)}
         </div>
       </section>
+      )}
     </div>
   );
 }

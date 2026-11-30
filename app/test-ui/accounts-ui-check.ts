@@ -58,8 +58,12 @@ try {
   check('có cột "Thuộc tính ABE"', t.includes('Thuộc tính ABE'));
   check('bác sĩ Mắt: thuộc tính Role:BacSi + Khoa:Mat + Author', mat.includes('Role:BacSi') && mat.includes('Khoa:Mat') && mat.includes('Author'), mat.join(', '));
   check('quản trị: "không có (không giải mã được gì)"', (await rowOf('quantri02')).includes('không có'));
-  check('có bảng phiên bản thuộc tính (epoch), chưa có thu hồi nào', t.includes('Phiên bản thuộc tính (epoch) hiện hành') && t.includes('Chưa có thu hồi nào'));
   await page.screenshot({ path: join(shots, '1-bang-thuoc-tinh.png') });
+  check('giao diện chia TAB: Tài khoản · Cảnh báo · Máy · Quyền ABE · Giờ làm việc · Truy cập từ xa · Nhật ký', ['Tài khoản', 'Cảnh báo', 'Máy (thiết bị)', 'Quyền ABE', 'Giờ làm việc', 'Truy cập từ xa', 'Nhật ký'].every((x) => t.includes(x)) && !t.includes('Phiên bản thuộc tính (epoch) hiện hành'));
+  await clickText('.adm-tabs button', 'Quyền ABE');
+  t = await page.evaluate(() => document.body.innerText);
+  check('tab Quyền ABE: có bảng phiên bản thuộc tính (epoch), chưa có thu hồi nào', t.includes('Phiên bản thuộc tính (epoch) hiện hành') && t.includes('Chưa có thu hồi nào'));
+  await clickText('.adm-tabs button', 'Tài khoản');
 
   // 2) Báo rủi ro: chỉ ghi nhật ký, KHÔNG đổi quyền
   await rowClick('bsmat01', 'Báo rủi ro');
@@ -73,10 +77,12 @@ try {
   t = await page.evaluate(() => document.body.innerText);
   check('sau "Hạn chế": chỉ còn thuộc tính Author, mất Role/Khoa', after.length === 1 && after[0] === 'Author', after.join(', '));
   check('trạng thái hiện "Bị hạn chế" kèm lý do; có nút Khôi phục thay cho Hạn chế', (await rowOf('bsmat01')).includes('Kiem thu giao dien') && (await page.evaluate(() => Array.from(document.querySelectorAll('button')).some((b) => b.textContent === 'Khôi phục'))));
-  await page.waitForFunction(() => document.body.innerText.includes('Role:BacSi') && !document.body.innerText.includes('Chưa có thu hồi nào'), { timeout: 30_000 }).catch(() => undefined);
+  await clickText('.adm-tabs button', 'Quyền ABE');
+  await page.waitForFunction(() => document.querySelectorAll('table.small tbody tr').length > 0 && !document.body.innerText.includes('Chưa có thu hồi nào'), { timeout: 30_000 }).catch(() => undefined);
   const epochTable = await page.evaluate(() => Array.from(document.querySelectorAll('table.small tbody tr')).map((r) => r.textContent ?? ''));
   check('bảng epoch hiện bộ đếm đã tăng cho Role:BacSi và Khoa:Mat', epochTable.some((x) => /Role:BacSi\s*1/.test(x)) && epochTable.some((x) => /Khoa:Mat\s*1/.test(x)), epochTable.join(' | '));
   await page.screenshot({ path: join(shots, '2-bi-han-che.png') });
+  await clickText('.adm-tabs button', 'Tài khoản');
 
   // 4) Khôi phục sau xác minh
   await rowClick('bsmat01', 'Khôi phục');

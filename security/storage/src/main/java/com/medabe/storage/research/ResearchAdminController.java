@@ -185,8 +185,9 @@ public class ResearchAdminController {
     @GetMapping("/api/v2/admin/audit")
     public Map<String, Object> audit(HttpServletRequest req, @RequestParam(defaultValue = "200") int limit) {
         require(req, "audit.read");
-        List<AuditLog> all = audit.all();
-        List<Map<String, Object>> rows = all.stream().filter(a -> a.action.startsWith("v2.")).skip(Math.max(0, all.size() - Math.min(Math.max(limit, 1), 1000)))
+        // LẤY `limit` dòng v2.* MỚI NHẤT: phải lọc v2.* TRƯỚC rồi mới bỏ phần cũ. (Bản cũ trừ theo TỔNG số dòng nhật ký, kể cả dòng không phải v2.*: nhật ký lớn thì kết quả bị cắt RỖNG.)
+        List<AuditLog> v2 = audit.all().stream().filter(a -> a.action.startsWith("v2.")).toList();
+        List<Map<String, Object>> rows = v2.stream().skip(Math.max(0, v2.size() - Math.min(Math.max(limit, 1), 1000)))
                 .map(a -> { Map<String, Object> m = new LinkedHashMap<>(); m.put("seq", a.seq); m.put("ts", a.ts.toString()); m.put("actor", a.actor); m.put("action", a.action); m.put("detail", a.detail); return m; }).toList();
         return Map.of("chain", audit.verify(), "records", rows);
     }

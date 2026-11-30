@@ -96,7 +96,9 @@ try {
   // 4) Quản trị thấy danh sách máy đã đăng ký và thu hồi được máy của nhân viên (tránh nhân viên bị kẹt "đã đủ số máy")
   await clickText('a', 'đăng xuất');
   await loginAs('quantri01', pw('quantri01'));
-  await waitText('Máy (thiết bị) đã đăng ký', 90_000);
+  await waitText('Quản trị hệ thống', 90_000);
+  await clickText('.adm-tabs button', 'Máy (thiết bị)');
+  await waitText('Máy (thiết bị) đã đăng ký', 30_000);
   const summaries = () => page.evaluate(() => Array.from(document.querySelectorAll('details summary')).map((e) => e.textContent ?? ''));
   await page.waitForFunction(() => Array.from(document.querySelectorAll('details summary')).some((e) => e.textContent?.includes('tiepdon01')), { timeout: 30_000 });   // danh sách máy tải sau tiêu đề
   const before = (await summaries()).filter((x) => x.includes('tiepdon01'));

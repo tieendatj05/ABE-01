@@ -72,7 +72,11 @@ const readCanvas = (page: import('puppeteer-core').Page) => page.evaluate(() => 
 try {
   // 1) Người nhập tải ảnh, khoanh 2 vùng bằng CHUỘT, gán khoa, lưu
   const nl = await session('nhaplieu01');
+  check('chưa chọn người: ô chọn ảnh bị khoá và có cảnh báo "Chưa chọn người nào"',
+    await nl.page.$eval('input[type=file]', (e) => (e as HTMLInputElement).disabled) && /Chưa chọn người nào/.test(await nl.page.evaluate(() => document.body.innerText)));
   await nl.page.type('input[placeholder^="Họ tên hoặc số CCCD"]', CCCD);
+  check('đã chọn người: ô chọn ảnh mở khoá và ghi rõ "Ảnh sẽ được lưu cho" đúng CCCD',
+    !(await nl.page.$eval('input[type=file]', (e) => (e as HTMLInputElement).disabled)) && (await nl.page.evaluate(() => document.body.innerText)).includes(`Ảnh sẽ được lưu cho: ${CCCD}`));
   const fileInput = await nl.page.$('input[type=file]');
   await fileInput!.uploadFile(png);
   await nl.page.waitForFunction(() => document.querySelectorAll('canvas').length > 0 && /Kéo chuột/.test(document.body.innerText), { timeout: 30_000 });
@@ -106,7 +110,8 @@ try {
   const m = await readCanvas(mat.page);
   const mt = await mat.page.evaluate(() => document.body.innerText);
   check('bác sĩ Mắt: canvas chỉ có điểm ảnh vùng Mắt (xanh dương), KHÔNG có đỏ/xanh lá/ảnh nền', !!m && m.blue === PHANTOM.mat.w * PHANTOM.mat.h && m.red === 0 && m.green === 0 && m.other === 0, JSON.stringify(m));
-  check('bác sĩ Mắt thấy nhãn "bản hiển thị đã GIỚI HẠN" và không có nút/ảnh gốc', /GIỚI HẠN/.test(mt) && !/Ảnh gốc đầy đủ/.test(mt));
+  check('bác sĩ Mắt chỉ thấy các vùng được cấp ("Vùng đọc được"), không có nhãn/ảnh gốc đầy đủ và không còn dòng cảnh báo vàng', /Vùng đọc được/.test(mt) && !/Ảnh gốc đầy đủ/.test(mt) && !/GIỚI HẠN/.test(mt));
+  check('bác sĩ Mắt: canvas được cắt theo khung vùng Mắt (không còn nền trống to bằng ảnh gốc)', !!m && m.w === PHANTOM.mat.w && m.h === PHANTOM.mat.h, JSON.stringify(m));
   check('bác sĩ Mắt không có mục tải ảnh mới', !/Tải ảnh mới từ hồ sơ giấy/.test(mt));
   await mat.page.screenshot({ path: join(shots, '3-bac-si-mat.png') });
 

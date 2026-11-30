@@ -55,14 +55,15 @@ async function session(user: string) {
   }
   return { ctx, page, waitText, clickText };
 }
-/** Phần trăm điểm ảnh KHÔNG trong suốt trên canvas kết quả đầu tiên. */
-const coverage = (page: import('puppeteer-core').Page) => page.evaluate(() => {
+const faceBuf = readFileSync(FACE); const ORIG_AREA = faceBuf.readUInt32BE(16) * faceBuf.readUInt32BE(20);      // diện tích ảnh gốc (đọc từ đầu tệp PNG)
+/** pct = % diện tích ẢNH GỐC được lấp bằng điểm ảnh thật; canvasPct = % diện tích ảnh gốc mà khung hiển thị chiếm (bản giới hạn được CẮT theo khung các vùng được cấp). */
+const coverage = (page: import('puppeteer-core').Page) => page.evaluate((orig: number) => {
   const cv = document.querySelector('canvas.imgcanvas') as HTMLCanvasElement | null;
   if (!cv) return null;
   const d = cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height).data; let n = 0;
   for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
-  return { w: cv.width, h: cv.height, pct: (100 * n) / (cv.width * cv.height) };
-});
+  return { w: cv.width, h: cv.height, pct: (100 * n) / orig, canvasPct: (100 * cv.width * cv.height) / orig };
+}, ORIG_AREA);
 
 try {
   // 1) Ảnh KHÔNG có mặt người: không tự chia vùng
@@ -70,25 +71,23 @@ try {
   await nl.page.type('input[placeholder^="Họ tên hoặc số CCCD"]', CCCD);
   await (await nl.page.$('input[type=file]'))!.uploadFile(phantom);
   await nl.waitText('Không thấy khuôn mặt người', 120_000);
-  const rows0 = await nl.page.evaluate(() => Array.from(document.querySelectorAll('.row')).filter((r) => /^Vùng \d/.test(r.textContent ?? '')).length);
-  check('ảnh không có mặt người: app báo "không thấy khuôn mặt" và KHÔNG tự chia vùng', rows0 === 0);
+  const khoas0 = await nl.page.evaluate(() => document.querySelector('canvas[data-khoas]')?.getAttribute('data-khoas') ?? '');
+  check('ảnh không có mặt người: app báo "không thấy khuôn mặt" và KHÔNG tự chia vùng', khoas0 === '');
 
   // 2) Ảnh mặt người: tự nhận diện, tự chia 5 vùng
   const t0 = Date.now();
   await (await nl.page.$('input[type=file]'))!.uploadFile(FACE);
   await nl.waitText('Đã nhận diện khuôn mặt', 120_000);
   const ms = Date.now() - t0;
-  const info = await nl.page.evaluate(() => Array.from(document.querySelectorAll('.row')).filter((r) => /^Vùng \d/.test(r.textContent ?? '')).map((r) => ({
-    khoas: Array.from(r.querySelectorAll('label')).filter((l) => (l.querySelector('input') as HTMLInputElement).checked).map((l) => l.textContent?.trim()),
-  })));
-  const flat = info.map((i) => i.khoas.join('+'));
-  check('ảnh mặt người: app tự nhận ra khuôn mặt và tự chia 5 vùng', info.length === 5, `${ms} ms; ${JSON.stringify(flat)}`);
+  const flat = (await nl.page.evaluate(() => document.querySelector('canvas[data-khoas]')?.getAttribute('data-khoas') ?? '')).split('|').filter(Boolean);
+  check('ảnh mặt người: app tự nhận ra khuôn mặt và tự chia 5 vùng', flat.length === 5, `${ms} ms; ${JSON.stringify(flat)}`);
+  check('vùng app tự chia KHÔNG hiện thành 5 dòng chỉnh sửa (giao diện gọn)', await nl.page.evaluate(() => Array.from(document.querySelectorAll('.row')).filter((r) => /^Vùng \d/.test(r.textContent ?? '')).length === 0));
   check('đúng khoa: 1 vùng Mắt, 3 vùng Tai - Mũi - Họng, 1 vùng Răng - Hàm - Mặt',
     flat.filter((x) => x === 'Mắt').length === 1 && flat.filter((x) => x === 'Tai - Mũi - Họng').length === 3 && flat.filter((x) => x === 'Răng - Hàm - Mặt').length === 1);
   const text = await nl.page.evaluate(() => document.body.innerText);
-  check('có cảnh báo dữ liệu cá nhân và bắt người nhập xác nhận trước khi lưu', /dữ liệu sinh trắc học/.test(text) && await nl.page.evaluate(() => (Array.from(document.querySelectorAll('button')).find((b) => /Mã hoá và lưu/.test(b.textContent ?? '')) as HTMLButtonElement).disabled));
+  check('bắt người nhập xác nhận có sự đồng ý của người trong ảnh trước khi lưu', /đã đồng ý bằng văn bản/.test(text) && await nl.page.evaluate(() => (Array.from(document.querySelectorAll('button')).find((b) => /Mã hoá và lưu/.test(b.textContent ?? '')) as HTMLButtonElement).disabled));
   await nl.page.screenshot({ path: join(shots, '1-tu-chia-vung.png') });
-  await nl.clickText('label', 'Tôi đã xem các cảnh báo');
+  await nl.clickText('label', 'Tôi xác nhận người trong ảnh');
   await nl.clickText('button', 'Mã hoá và lưu');
   await nl.waitText('Đã lưu ảnh với 5 vùng');
   check('lưu 5 vùng (mỗi vùng một khoá riêng)', true);
@@ -108,8 +107,10 @@ try {
   };
   const mat = await doc('bsmat01'), tmh = await doc('bstmh01'), rhm = await doc('bsrhm01'), nhi = await doc('bsnhi01');
   check('bác sĩ Mắt chỉ thấy dải mắt (vài % điểm ảnh)', !!mat && mat.pct > 1 && mat.pct < 8, JSON.stringify(mat));
+  check('bác sĩ Mắt: khung ảnh được CẮT theo vùng mắt (không vẽ cả nền trống to bằng ảnh gốc)', !!mat && mat.canvasPct < 15, JSON.stringify(mat));
   check('bác sĩ TMH chỉ thấy mũi + tai', !!tmh && tmh.pct > 1 && tmh.pct < 8, JSON.stringify(tmh));
   check('bác sĩ Răng-Hàm-Mặt chỉ thấy miệng + hàm', !!rhm && rhm.pct > 1 && rhm.pct < 10, JSON.stringify(rhm));
+  check('bác sĩ TMH và Răng-Hàm-Mặt: khung ảnh cũng được cắt (nhỏ hơn ảnh gốc)', !!tmh && !!rhm && tmh.canvasPct < 90 && rhm.canvasPct < 90, `TMH ${tmh?.canvasPct.toFixed(0)}% · RHM ${rhm?.canvasPct.toFixed(0)}% diện tích ảnh gốc`);
   check('bác sĩ Nhi không thấy ảnh nào', nhi === null);
   await nl.ctx.close();
 } catch (e) { console.error('LỖI:', e); failed++; }

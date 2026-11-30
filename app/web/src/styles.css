@@ -176,3 +176,44 @@ pre{white-space:pre-wrap;word-break:break-all;background:#f1f4f7;padding:8px;fon
 /* Agent bảo vệ hệ thống (Giám sát an ninh) */
 .agentbox{background:#f4f8fb;border:1px solid #c7d6e4;border-radius:4px;padding:10px 14px;margin-bottom:14px}
 tr.agentrow{background:#fff5f5}
+
+/* ===== Giao diện QUẢN TRỊ: chia tab, thẻ số liệu, dải trạng thái bảo mật ===== */
+.adm-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 10px}
+.adm-head h1{margin:0;font-size:22px;color:var(--blue-d)}
+.pagebody .adm-pill{border:1px solid #cfd8e0;border-radius:20px;padding:6px 16px;font-weight:600;cursor:pointer;background:#fff;color:#222}
+.pagebody .adm-pill.adm-ok{border-color:#9ad0ac;background:#eaf7ee;color:#1b6b38}
+.pagebody .adm-pill.adm-warn{border-color:#f0d58a;background:#fff7e0;color:#7a5a00}
+.pagebody .adm-pill.adm-high{border-color:#e0a4a0;background:#fdecea;color:#a21b12}
+.adm-tabs{display:flex;gap:2px;flex-wrap:wrap;border-bottom:2px solid var(--line);margin:0 0 14px}
+.pagebody .adm-tabs button{background:transparent;color:#4a5a6a;border:0;border-bottom:3px solid transparent;border-radius:0;padding:9px 16px;font-weight:600;margin-bottom:-2px}
+.pagebody .adm-tabs button:hover{background:#f1f6fb}
+.pagebody .adm-tabs button.on{color:var(--blue-d);border-bottom-color:var(--blue);background:#eef5fc}
+.adm-badge{display:inline-block;min-width:18px;padding:0 6px;margin-left:6px;border-radius:9px;font-size:12px;line-height:18px;color:#fff;text-align:center}
+.adm-badge.adm-warn{background:#d98e04}.adm-badge.adm-high{background:#c62828}
+.adm-fresh{background:#fdecea;border:1px solid #e0a4a0;color:#8a1c13;padding:9px 14px;border-radius:4px;margin:0 0 12px}
+.pagebody .adm-status{border-left:6px solid #2e9d57;background:#f3fbf6}
+.pagebody .adm-status.adm-warn{border-left-color:#d98e04;background:#fff9ea}
+.pagebody .adm-status.adm-high{border-left-color:#c62828;background:#fff1f0}
+.adm-status-head{display:flex;align-items:center;gap:12px}
+.pagebody .adm-status-head h2{margin:0;font-size:19px}
+.adm-status-head small{color:#5d6b79}
+.adm-status-head .mini2{margin-left:auto}
+.adm-status-ico{font-size:30px}
+.adm-status ul{margin:10px 0 0 18px;padding:0;line-height:1.55}
+.adm-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 12px}
+.adm-card{background:#fff;border:1px solid var(--line);border-radius:6px;padding:10px 12px;display:flex;flex-direction:column}
+.adm-card b{font-size:26px;color:var(--blue-d)}
+.adm-card span{color:#5d6b79;font-size:13px}
+.adm-card.hot{border-color:#e0a4a0;background:#fff6f5}
+.adm-card.hot b{color:#c62828}
+.adm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.adm-lv{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;font-weight:700}
+.adm-lv-high{background:#fde2e0;color:#a21b12}
+.adm-lv-warn{background:#fff0c9;color:#7a5a00}
+.adm-lv-info{background:#e8eef5;color:#46576a}
+/* Cột thao tác trong bảng tài khoản: nút nhỏ viền mỏng, tự xuống dòng; nút nguy hiểm viền đỏ */
+.adm-actions{white-space:normal!important;min-width:240px;max-width:330px}
+.pagebody .adm-actions button.mini2{background:#fff;color:#1b4f8a;border:1px solid #b9c9d9;padding:3px 9px;font-weight:600;font-size:12px;margin:0 4px 4px 0;border-radius:4px}
+.pagebody .adm-actions button.mini2:hover{background:#eef5fc}
+.pagebody .adm-actions button.mini2.risky{color:#b3261e;border-color:#e0a4a0}
+.pagebody .adm-actions button.mini2.risky:hover{background:#fdecea}

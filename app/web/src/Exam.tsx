@@ -5,6 +5,7 @@ import {
   blank, canWrite, validateHanhChinh, type CanLamSang, type HanhChinh, type KetLuan, type LanKham, type TheLuc, type TienSu,
 } from './model.js';
 import { PanelCanLamSang, PanelHanhChinh, PanelKetLuan, PanelLamSang, PanelLanKham, PanelTheLuc, PanelTienSu, type SignMeta } from './Sections.js';
+import { PersonImages } from './ImagesPage.js';
 import { focusPatient } from './focus.js';
 import { docMau, luuMau, xoaMau, type Mau } from './mau.js';
 import { session } from './session.js';
@@ -12,10 +13,10 @@ import { sachTenAll } from './ten.js';
 import { log, run } from './ui.js';
 import { backfillLienThong, fetchReceipts, receiptText, submitPatient, type ReceiptMap } from './byt.js';
 
-type Sec = 'hanhchinh' | 'lankham' | 'tiensu' | 'thecuc' | 'lamsang' | 'canlamsang' | 'ketluan';
+type Sec = 'hanhchinh' | 'lankham' | 'tiensu' | 'thecuc' | 'lamsang' | 'canlamsang' | 'anh' | 'ketluan';
 const NAV: [Sec, string][] = [
   ['hanhchinh', 'Thông tin Hành chính'], ['lankham', 'Thông tin lần khám'], ['tiensu', 'Tiền sử bệnh tật'],
-  ['thecuc', 'Khám thể lực'], ['lamsang', 'Khám lâm sàng'], ['canlamsang', 'Cận lâm sàng'], ['ketluan', 'Kết luận'],
+  ['thecuc', 'Khám thể lực'], ['lamsang', 'Khám lâm sàng'], ['canlamsang', 'Cận lâm sàng'], ['anh', 'Ảnh (chân dung, X-quang, CT/MRI)'], ['ketluan', 'Kết luận'],
 ];
 interface Row { rec: RecordRow; data: HanhChinh | null }
 type Tab = 'all' | 'chua' | 'da' | 'loi' | 'loidl';
@@ -270,6 +271,10 @@ export function Exam({ unit, templateId }: { unit: string; templateId: string })
       }}
       onDeleteMau={(name) => { setCustomMau(xoaMau(name)); log(`Đã xóa mẫu "${name}".`, 'ok'); }} />,
     canlamsang: <PanelCanLamSang d={cls} set={(v) => { setCls(v); mark('canlamsang'); }} off={off('canlamsang', 'XetNghiem')} sex={hc.gioiTinh} child={child} />,
+    // Ảnh lưu NGAY khi bấm "Mã hoá và lưu" trong mục này (mỗi vùng ảnh một khoá riêng theo khoa), không đi theo nút 💾 Lưu của phiếu.
+    anh: sel?.data && mode !== 'new'
+      ? <PersonImages key={sel.data.cccd} cccd={sel.data.cccd} name={sel.data.hoTen} />
+      : <p className="hint">Chọn một người trong danh sách bên dưới (hoặc lưu hồ sơ mới trước) để thêm ảnh. Chỉ cần một ảnh chân dung, app sẽ tự chia vùng mắt / tai-mũi-họng / răng-hàm-mặt cho từng khoa.</p>,
     ketluan: <PanelKetLuan d={kl} set={(v) => { setKl(v); mark('ketluan'); }} off={off('ketluan')} />,
   };
   const isDenied = (k: Sec) => denied[k] && k !== 'lamsang';

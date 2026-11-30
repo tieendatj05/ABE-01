@@ -86,13 +86,16 @@ export async function resolvePatients(args: string[], group?: string): Promise<s
   return [...new Set(out)];
 }
 
-/** Thu hồi mọi thiết bị mà kịch bản này đã tạo (dùng tài khoản quản trị mẫu quantri02). */
-export async function cleanupDevices(): Promise<void> {
-  if (!used.length) return;
+/**
+ * Thu hồi mọi thiết bị mà kịch bản này đã tạo (dùng tài khoản quản trị mẫu quantri02).
+ * Truyền `existing` = một phiên quản trị ĐÃ đăng nhập sẵn để KHÔNG đăng nhập thêm (mỗi lần đăng nhập thêm là một máy mới; quản trị đã đầy máy thì không dọn nổi và máy bị rò).
+ */
+export async function cleanupDevices(existing?: MedClient): Promise<void> {
+  if (!used.length && !existing) return;
   try {
-    const admin = await MedClient.signIn(DEMO_URL, 'quantri02', 'Passw0rd-QT02', new MemoryDeviceKeyStore(), { fetch: demoFetch });
-    { const st = await admin.mfaStatus().catch(() => null); if (st?.required && !st.verified) await completeMfa(admin, 'quantri02', 'Passw0rd-QT02'); }
-    for (const d of used) await admin.api('POST', `/api/v2/admin/devices/${d.deviceId}/revoke`, {}).catch(() => undefined);
-    await admin.api('POST', `/api/v2/admin/devices/${admin.s.deviceId}/revoke`, {}).catch(() => undefined);
+    const admin = existing ?? await MedClient.signIn(DEMO_URL, 'quantri02', 'Passw0rd-QT02', new MemoryDeviceKeyStore(), { fetch: demoFetch });
+    if (!existing) { const st = await admin.mfaStatus().catch(() => null); if (st?.required && !st.verified) await completeMfa(admin, 'quantri02', 'Passw0rd-QT02'); }
+    for (const d of used) if (d.deviceId !== admin.s.deviceId) await admin.api('POST', `/api/v2/admin/devices/${d.deviceId}/revoke`, {}).catch(() => undefined);
+    await admin.api('POST', `/api/v2/admin/devices/${admin.s.deviceId}/revoke`, {}).catch(() => undefined);      // cuối cùng thu hồi cả máy của chính phiên quản trị này
   } catch (e) { console.log('(không dọn được thiết bị demo:', (e as Error).message + ')'); }
 }
