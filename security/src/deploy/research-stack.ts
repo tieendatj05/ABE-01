@@ -53,6 +53,8 @@ export interface StackOptions {
   initialSchedule?: Record<string, { open: string; close: string }> | null;
   /** Không chạy 3 nút (chỉ Spring) — dùng cho kiểm thử mạng. */
   noNodes?: boolean;
+  /** Các nút chạy ở chế độ độc lập (strictGrants): chỉ cấp khoá cho người/thiết bị/thuộc tính đã được quản trị NÚT duyệt (token ở `nodeAdminTokens`). */
+  strictGrants?: boolean;
   /** Chạy bền (máy chủ thật): CSDL file thay vì bộ nhớ, và bí mật cố định giữa các lần khởi động (KEK, token dịch vụ). */
   persist?: { dbUrl: string; serviceToken: string; kek: string; adminToken: string; siemToken: string };
   /** false = không tạo 4 tài khoản mẫu (mặc định: tạo, chỉ khi chưa tồn tại). */
@@ -74,6 +76,8 @@ const freePort = () => new Promise<number>((res) => { const s = createServer().l
 export interface ResearchStack {
   baseUrl: string; nodeUrls: Record<string, string>; caPem: string; caFile: string; fetch: typeof fetch; registryPk: string; abePkSha256: string;
   serviceToken: string; kek: string; dataDir: string; tlsDir: string; springLog: string;
+  /** Token quản trị của từng nút chạy trong tiến trình này (để duyệt /admin/pending khi bật strictGrants). Rỗng nếu nút chạy ở máy khác. */
+  nodeAdminTokens: Record<string, string>;
   stop(): Promise<void>;
 }
 
@@ -137,11 +141,12 @@ export async function startResearchStack(o: StackOptions = {}): Promise<Research
   const localOrgs = ORGS.filter((g) => !o.remoteNodes?.[g]);
   const started = o.noNodes || !localOrgs.length ? { servers: [] as Server[] } : startNodes({
     dataDir, storageBase: baseUrl, registryPk: cfg.registryPk, serviceToken, ports, only: localOrgs,
-    research: { backendBase: baseUrl }, fetchFn: f, tls: { pfx: readFileSync(tls.serverP12), passphrase: tls.password },
+    research: { backendBase: baseUrl }, fetchFn: f, tls: { pfx: readFileSync(tls.serverP12), passphrase: tls.password }, strictGrants: o.strictGrants,
   });
   await new Promise((r) => setTimeout(r, 300));
 
   return {
+    nodeAdminTokens: ('tokens' in started ? started.tokens : {}) as Record<string, string>,
     baseUrl, nodeUrls, caPem: tls.caPem, caFile: tls.caFile, fetch: f, registryPk: cfg.registryPk, abePkSha256: abePkDigest(cfg.pk), serviceToken, kek, dataDir, tlsDir: tls.dir, springLog,
     async stop() {
       (started.servers as Server[]).forEach((s) => { s.close(); s.closeAllConnections?.(); });

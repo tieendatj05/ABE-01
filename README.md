@@ -91,7 +91,27 @@ npx tsx security/src/deploy/tach-nut.ts --org=SoYTe --xoa-khoi-may-nay --xac-nha
 
 Lưu ý: máy ảo trên cùng máy vật lý **không** tính là máy riêng (người có quyền trên máy thật đọc được ổ đĩa ảo). Nút chỉ nhận request từ loopback, từ cùng subnet của card mạng thật, hoặc từ vùng khai báo trong `MEDABE_NETWORK_ZONES` (card Tailscale/VMware bị bỏ qua), nên quên `--vung-mang` sẽ gặp `403 LAN_ONLY`.
 
+## Nút độc lập (vá W9, tùy chọn)
+
+Mặc định nút tin backend về "ai là ai, được quyền gì". Với chế độ **nút độc lập** (`NODE_STRICT_GRANTS=1`) mỗi nút tự kiểm tra, không dựa vào lời backend:
+
+- Nút tự xác minh chữ ký ECDSA P-256 của **khoá thiết bị đã ghim** trên vé (không đúng ⇒ `403 POP_INVALID_AT_NODE`) và chống dùng lại vé (`JTI_REPLAY`).
+- Nút giữ **sổ riêng** (người, thiết bị, thuộc tính) do **quản trị nút** duyệt. Người, thiết bị hoặc thuộc tính **mới** vào hàng chờ (`403 NODE_APPROVAL_PENDING`); backend khai thêm thuộc tính thì nút vẫn chỉ cấp phần đã duyệt.
+- Cần ≥ 2/3 nút duyệt thì người dùng mới nhận đủ khoá, nên "hai nút phải đồng ý" có nghĩa thật khi các nút ở các nơi khác nhau.
+
+```bash
+# tạo gói nút ở chế độ độc lập (quản trị nút tự đặt NODE_ADMIN_TOKEN >= 16 ký tự trên máy của họ, không gửi cho máy chủ chính)
+npx tsx security/src/deploy/tach-nut.ts --org=SoYTe --dich=E:/GoiNut-SoYTe --may-chu=https://<IP-máy-chủ>:8443 --dung-tls-may-chu --nut-doc-lap
+# trên máy nút (hoặc máy nào tới được nút): xem hàng chờ, duyệt, xem sổ, thu hồi
+npx tsx security/src/deploy/nut-duyet.ts --nut=https://<IP-nút>:9102 --ca=ca.pem --token=<NODE_ADMIN_TOKEN> danh-sach
+npx tsx security/src/deploy/nut-duyet.ts --nut=... --ca=... --token=... duyet <mã>
+npx tsx security/src/deploy/nut-duyet.ts --nut=... --ca=... --token=... so
+npx tsx security/src/deploy/nut-duyet.ts --nut=... --ca=... --token=... thu-hoi <gidRef> [--attr=Role:BacSi | --thiet-bi=<mã thiết bị>]
+```
+
+Giới hạn còn lại: (1) chỉ duyệt khi đã xác minh người thật bằng kênh **ngoài** (danh sách nhân sự, gọi điện, đối chiếu mã thiết bị); duyệt bừa thì chế độ này không giúp gì; (2) kẻ có cả thiết bị đã duyệt lẫn phiên đăng nhập của người dùng vẫn lấy được khoá như người đó; (3) tốn công vận hành vì mỗi nút duyệt riêng; (4) đã kiểm bằng test đơn vị và e2e với Spring thật (3 nút trong một tiến trình, có chạy CLI qua HTTPS), **chưa** thử trên nhiều máy thật.
+
 ## Giới hạn đã biết
 
 Khoá/bản mã đã sao chép vẫn mở được dữ liệu cũ (đặc tính của ABE); app web từ máy khác được chuyển sang HTTPS (cổng 5443) và có SRI + CSP, nhưng từ chính máy chủ vẫn dùng HTTP loopback; mặc định 3 nút cấp khoá chạy chung một máy (có công cụ tách ở mục trên, chưa kiểm chứng trên nhiều máy thật).
-**Nút cấp khoá tin đánh giá của backend** (luồng nghiên cứu): khi đổi vé, nút cấp đúng danh sách thuộc tính mà backend trả về cho GID đó. Tách nút chống được việc đánh cắp share/ổ đĩa ở một nơi, nhưng **chưa** chống được kẻ chiếm chính backend (backend có thể khai bất kỳ GID/thuộc tính nào). Muốn chống cần xác thực độc lập ở từng nút (chữ ký từ bên thứ ba, hoặc danh sách cấp quyền riêng của mỗi nút như luồng cũ). Chi tiết và cách tái hiện: mục 9 và 13.4 của báo cáo.
+**Nút cấp khoá tin đánh giá của backend** (luồng nghiên cứu, W9): **mặc định** nút vẫn cấp đúng danh sách thuộc tính mà backend trả về, nên tách nút chỉ chống được việc đánh cắp share/ổ đĩa ở một nơi, **không** chống được kẻ chiếm chính backend. Đã có chế độ vá **tùy chọn, mặc định tắt**: *nút độc lập* (`--nut-doc-lap`, xem mục dưới). Chi tiết và cách tái hiện: mục 9 và 13.4 của báo cáo.

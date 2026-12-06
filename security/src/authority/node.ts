@@ -1,7 +1,7 @@
 // MỘT nút cấp khoá của cơ quan logic "MED" (vd Bệnh viện, Sở Y tế, App xác thực trên điện thoại).
 // Mỗi nút: giữ một share (α_i, β_i) của riêng nó, có admin token riêng, danh sách cấp quyền riêng, audit riêng.
 // Cần >= k nút cùng đồng thuận (mỗi nút tự duyệt theo chính sách của nó) mới ghép được một khoá hợp lệ.
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
@@ -19,7 +19,14 @@ interface Holder { gid: string; name: string; token: string; devicePub: string; 
 interface BgGrant { gid: string; patientIdx: string; until: number; counter: number; reason: string }
 interface Pending { id: string; gid: string; attrs: string[]; approved: boolean; partials?: Record<string, Partial> }
 interface OpenPolicy { enabled: boolean; attrs: string[] }
+/** Sổ cấp quyền RIÊNG của nút (chỉ dùng khi strictGrants): người (GID) nào, thiết bị nào, thuộc tính nào đã được QUẢN TRỊ CỦA NÚT NÀY duyệt. Không do backend quyết. */
+interface LedgerEntry { userId?: string; devices: string[]; attrs: string[]; approvedAt: string; approvedBy: string }
+/** Yêu cầu backend đưa ra mà sổ chưa có: người mới, thiết bị mới hoặc thuộc tính mới (leo thang). Chờ quản trị của nút duyệt/từ chối. */
+interface PendingReq { id: string; gid: string; userId?: string; devicePub: string; attrs: string[]; why: string[]; firstAt: string; lastAt: string; count: number }
 interface State {
+  ledger?: Record<string, LedgerEntry>;
+  pending?: Record<string, PendingReq>;
+  usedJti?: string[];         // vé đã dùng ở nút này (chống phát lại, kể cả khi backend bị chiếm)
   open?: OpenPolicy;          // đăng ký tự do: máy đã có chứng chỉ registry tự nhận bộ quyền mặc định (admin bật/tắt/đặt)
   grants: Record<string, { name: string; attrs: string[] }>;
   holders: Record<string, Holder>;                 // theo gid
@@ -48,6 +55,21 @@ export interface NodeOptions {
    * Nút không giữ danh sách người dùng; mỗi lần cấp đều hỏi lại backend (giờ làm việc, trạng thái tài khoản, thiết bị, phiên).
    */
   research?: { backendBase: string };
+  /**
+   * Chế độ NÚT ĐỘC LẬP (vá W9): nút KHÔNG tin backend về "ai là ai, được thuộc tính gì". Mỗi lần cấp, nút (1) tự kiểm chữ ký của THIẾT BỊ trên vé bằng khoá thiết bị
+   * đã được quản trị nút duyệt (ghim), (2) chỉ cấp thuộc tính có trong SỔ CẤP QUYỀN riêng của nút, (3) không nhận lại vé đã dùng. Người mới / thiết bị mới / thuộc tính mới
+   * chỉ được cấp sau khi quản trị của nút duyệt (/admin/pending). Hệ quả: kẻ chiếm backend không mạo danh được ai và không tự nâng quyền được. Mặc định TẮT (hành vi cũ).
+   */
+  strictGrants?: boolean;
+}
+
+/** Kiểm chữ ký ECDSA P-256 (r||s, 128 hex) của thiết bị trên `message` bằng khoá công khai thô 65 byte (130 hex). */
+async function verifyP256(pubHex: string, message: string, sigHex: string): Promise<boolean> {
+  try {
+    if (!/^[0-9a-f]{130}$/.test(pubHex) || !/^[0-9a-f]{128}$/i.test(sigHex)) return false;
+    const pub = await crypto.subtle.importKey('raw', hexToBytes(pubHex) as BufferSource, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, hexToBytes(sigHex.toLowerCase()) as BufferSource, new TextEncoder().encode(message) as BufferSource);
+  } catch { return false; }
 }
 
 export function createNode(o: NodeOptions) {
@@ -55,6 +77,8 @@ export function createNode(o: NodeOptions) {
   const store = new JsonStore<State>(o.dir);
   const S = store.open(() => ({ grants: {}, holders: {}, breakGlass: [], audit: [] }));
   S.open ??= { enabled: !!o.defaultOpen?.enabled, attrs: (o.defaultOpen?.attrs ?? []).map((a) => `MED:${a}`) };
+  S.ledger ??= {}; S.pending ??= {}; S.usedJti ??= [];
+  const MAX_PENDING = 200;
   const BG_MS = (o.breakGlassHours ?? 24) * 3600_000;
   const pending = new Map<string, Pending>();
 
@@ -228,23 +252,107 @@ export function createNode(o: NodeOptions) {
       try {
         redeem = await f(`${backend}/api/v2/internal/tickets/redeem`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-service-token': o.serviceToken }, body: JSON.stringify({ jti, org: o.org, sig }) });
       } catch { return void res.status(502).json({ error: 'BACKEND_UNREACHABLE' }); }
-      const g = (await redeem.json().catch(() => ({}))) as { error?: string; gid?: string; attrs?: string[]; indexKey?: boolean };
+      const g = (await redeem.json().catch(() => ({}))) as { error?: string; gid?: string; userId?: string; devicePub?: string; attrs?: string[]; indexKey?: boolean };
       if (!redeem.ok || !g.gid) {
         store.log('ticket', 'v2.deny', `${g.error ?? `HTTP ${redeem.status}`} jti=${jti.slice(0, 8)}`);
         return void res.status(redeem.status === 423 ? 423 : 403).json({ error: g.error ?? 'DENIED' });
       }
       const dir = await epochs();
       const granted = new Set(g.attrs ?? []);
+
+      // ---- NÚT ĐỘC LẬP (strictGrants): không tin backend về danh tính/thuộc tính ----
+      let ledgerAttrs: Set<string> | null = null;
+      if (o.strictGrants) {
+        const gid = g.gid, devicePub = String(g.devicePub ?? '').toLowerCase(), now = new Date().toISOString();
+        // (1) tự kiểm chữ ký của thiết bị trên vé: backend KHÔNG thể mạo danh nếu không có khoá riêng của thiết bị
+        if (!(await verifyP256(devicePub, `medabe/ticket/v1|${jti}|${o.org}`, sig))) {
+          store.log('ticket', 'v2.strict.deny', `POP_INVALID_AT_NODE gid=${gid.slice(0, 8)}… jti=${jti.slice(0, 8)}`);
+          await alert('STRICT_POP_INVALID', 'CRITICAL', `${o.org}: backend xin khoá cho gid ${gid.slice(0, 8)}… nhưng chữ ký thiết bị KHÔNG khớp (nghi backend bị chiếm hoặc mạo danh)`, undefined, gid);
+          return void res.status(403).json({ error: 'POP_INVALID_AT_NODE' });
+        }
+        // (2) vé dùng một lần ở nút này
+        if (S.usedJti!.includes(jti)) {
+          store.log('ticket', 'v2.strict.deny', `JTI_REPLAY jti=${jti.slice(0, 8)}`);
+          await alert('STRICT_JTI_REPLAY', 'CRITICAL', `${o.org}: vé ${jti.slice(0, 8)}… bị đưa lại lần nữa (nghi phát lại)`, undefined, gid);
+          return void res.status(403).json({ error: 'JTI_REPLAY' });
+        }
+        S.usedJti!.push(jti);
+        if (S.usedJti!.length > 4000) S.usedJti!.splice(0, S.usedJti!.length - 4000);
+        // (3) sổ cấp quyền riêng: người này, thiết bị này, các thuộc tính này đã được quản trị NÚT duyệt chưa?
+        const wanted = [...new Set((attrs as string[]).flatMap((a) => { const k = isIssuable(a, dir); return k.ok && granted.has(k.base) ? [k.base] : []; }))];
+        const entry = S.ledger![gid];
+        const knownDevice = !!entry && entry.devices.includes(devicePub);
+        const missing = wanted.filter((b) => !entry?.attrs.includes(b));
+        if (!entry || !knownDevice || missing.length) {
+          const id = createHash('sha256').update(`${gid}|${devicePub}`).digest('hex').slice(0, 16);
+          const p = S.pending![id] ?? { id, gid, userId: g.userId, devicePub, attrs: [], why: [], firstAt: now, lastAt: now, count: 0 };
+          const fresh = p.count === 0;
+          p.count++; p.lastAt = now;
+          for (const b of wanted) if (!p.attrs.includes(b)) p.attrs.push(b);
+          const why = !entry ? 'NEW_IDENTITY' : !knownDevice ? 'NEW_DEVICE' : `ESCALATION:${missing.join('+')}`;
+          if (!p.why.includes(why)) p.why.push(why);
+          S.pending![id] = p;
+          if (Object.keys(S.pending!).length > MAX_PENDING) delete S.pending![Object.values(S.pending!).sort((x, y) => x.lastAt.localeCompare(y.lastAt))[0].id];
+          store.log('ticket', 'v2.strict.pending', `${why} gid=${gid.slice(0, 8)}… id=${id}`);
+          if (fresh) await alert('NODE_APPROVAL_PENDING', 'WARN', `${o.org}: yêu cầu cấp khoá CHỜ QUẢN TRỊ NÚT DUYỆT (${why}, gid ${gid.slice(0, 8)}…, mã ${id})`, undefined, gid);
+          if (!entry || !knownDevice) return void res.status(403).json({ error: 'NODE_APPROVAL_PENDING', pending: id });
+        }
+        ledgerAttrs = new Set(entry.attrs);
+      }
+
       const partials: Record<string, Partial> = {};
       const denied: Record<string, string> = {};
       for (const a of attrs as string[]) {
         const ok = isIssuable(a, dir);
         if (!ok.ok) denied[a] = ok.reason;
         else if (!granted.has(ok.base)) denied[a] = 'vé không cho phép thuộc tính này';
+        else if (ledgerAttrs && !ledgerAttrs.has(ok.base)) denied[a] = 'NODE_APPROVAL_PENDING: quản trị nút chưa duyệt thuộc tính này cho người này';
         else partials[a] = partialKey(o.share, g.gid, a);
       }
       store.log('ticket', 'v2.partials', `gid=${g.gid.slice(0, 8)}… ${Object.keys(partials).length} cấp, ${Object.keys(denied).length} từ chối`);
       res.json({ partials, denied, indexKey: g.indexKey ? o.indexKey : undefined });
+    });
+
+    // ---- Quản trị CỦA NÚT: duyệt người/thiết bị/thuộc tính mới (chỉ có nghĩa khi strictGrants). Xác minh người thật bằng kênh ngoài (danh sách nhân sự), KHÔNG dựa vào lời backend. ----
+    const fp = (hex: string) => createHash('sha256').update(hex).digest('hex').slice(0, 16);
+    const view = (p: PendingReq) => ({ id: p.id, gidRef: p.gid.slice(0, 16), userId: p.userId ?? null, deviceFp: fp(p.devicePub), attrs: p.attrs.map((a) => a.replace('MED:', '')), why: p.why, firstAt: p.firstAt, lastAt: p.lastAt, count: p.count });
+    app.get('/admin/pending', admin, (_q, r) => r.json({ strict: !!o.strictGrants, pending: Object.values(S.pending!).sort((x, y) => y.lastAt.localeCompare(x.lastAt)).map(view) }));
+    app.post('/admin/pending/:id/approve', admin, async (req, res) => {
+      const p = S.pending![String(req.params.id)];
+      if (!p) return void res.status(404).json({ error: 'không có yêu cầu' });
+      const only = req.body?.attrs;
+      const approve = Array.isArray(only) ? p.attrs.filter((a) => (only as unknown[]).includes(a) || (only as unknown[]).includes(a.replace('MED:', ''))) : p.attrs;
+      const e = (S.ledger![p.gid] ??= { userId: p.userId, devices: [], attrs: [], approvedAt: new Date().toISOString(), approvedBy: 'admin' });
+      if (!e.devices.includes(p.devicePub)) e.devices.push(p.devicePub);
+      for (const a of approve) if (!e.attrs.includes(a)) e.attrs.push(a);
+      e.approvedAt = new Date().toISOString();
+      delete S.pending![p.id];
+      store.save();
+      store.log('admin', 'ledger.approve', `gid=${p.gid.slice(0, 8)}… thiết bị ${fp(p.devicePub)} +[${approve.map((a) => a.replace('MED:', '')).join(',')}]`);
+      await alert('LEDGER_APPROVED', 'INFO', `${o.org}: quản trị nút duyệt gid ${p.gid.slice(0, 8)}… (${approve.length} thuộc tính, thiết bị ${fp(p.devicePub)})`);
+      res.json({ ok: true, attrs: e.attrs.map((a) => a.replace('MED:', '')) });
+    });
+    app.post('/admin/pending/:id/deny', admin, async (req, res) => {
+      const p = S.pending![String(req.params.id)];
+      if (!p) return void res.status(404).json({ error: 'không có yêu cầu' });
+      delete S.pending![p.id];
+      store.save();
+      store.log('admin', 'ledger.deny', `gid=${p.gid.slice(0, 8)}… ${p.why.join(',')}`);
+      res.json({ ok: true });
+    });
+    app.get('/admin/ledger', admin, (_q, r) => r.json({ strict: !!o.strictGrants, ledger: Object.entries(S.ledger!).map(([gid, e]) => ({ gidRef: gid.slice(0, 16), userId: e.userId ?? null, devices: e.devices.map(fp), attrs: e.attrs.map((a) => a.replace('MED:', '')), approvedAt: e.approvedAt })) }));
+    app.post('/admin/ledger/revoke', admin, async (req, res) => {
+      const { gidRef, attr, deviceFp } = req.body ?? {};
+      const hits = typeof gidRef === 'string' && gidRef.length >= 8 ? Object.keys(S.ledger!).filter((g) => g.startsWith(gidRef)) : [];
+      if (hits.length !== 1) return void res.status(hits.length ? 409 : 404).json({ error: hits.length ? 'gidRef chưa đủ dài để xác định một người' : 'không có trong sổ' });
+      const e = S.ledger![hits[0]];
+      if (typeof attr === 'string') e.attrs = e.attrs.filter((a) => a !== attr && a !== `MED:${attr}`);
+      else if (typeof deviceFp === 'string') e.devices = e.devices.filter((d) => fp(d) !== deviceFp);
+      else delete S.ledger![hits[0]];
+      store.save();
+      store.log('admin', 'ledger.revoke', `gid=${hits[0].slice(0, 8)}… ${attr ?? deviceFp ?? 'TOÀN BỘ'}`);
+      await alert('LEDGER_REVOKED', 'WARN', `${o.org}: quản trị nút thu hồi ${attr ?? deviceFp ?? 'toàn bộ quyền'} của gid ${hits[0].slice(0, 8)}…`);
+      res.json({ ok: true });
     });
   }
 

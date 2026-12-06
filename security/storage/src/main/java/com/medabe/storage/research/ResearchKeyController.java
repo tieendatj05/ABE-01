@@ -109,6 +109,7 @@ public class ResearchKeyController {
         audit.log(t.userId, "v2.key.redeem", "org=" + in.org() + " jti=" + t.jti.substring(0, 8) + " attrs=" + attrs + " policy=" + policy.version());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("userId", t.userId); out.put("gid", t.gid); out.put("deviceId", t.deviceId); out.put("attrs", attrs);
+        out.put("devicePub", p.device().signPub);      // khoá ký của thiết bị: nút ở chế độ strictGrants TỰ kiểm chữ ký trên vé và chỉ tin khoá đã được quản trị nút ghim
         out.put("indexKey", !entitled.isEmpty()); out.put("policyVersion", policy.version());
         return out;
     }

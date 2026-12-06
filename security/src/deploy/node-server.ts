@@ -25,14 +25,19 @@ async function main() {
   const pinned = process.env.REGISTRY_PK?.trim();
   if (pinned && pinned !== cfg.registryPk) throw new Error('Khoá registry của máy chủ KHÔNG khớp khoá đã ghim (REGISTRY_PK): có thể đang nối nhầm máy chủ giả. Dừng.');
   const port = Number(process.env.NODE_PORT ?? DEFAULT_PORT[org]);
-  // token quản trị của nút chỉ dùng nội bộ tiến trình này: sinh ngẫu nhiên mỗi lần chạy, không ghi ra đâu
-  process.env[`ADMIN_TOKEN_${org}`] = randomBytes(16).toString('hex');
+  // NODE_STRICT_GRANTS=1: nút ĐỘC LẬP (vá W9) — không tin backend về danh tính/thuộc tính; chỉ cấp theo sổ do quản trị NÚT này duyệt (xem nut-duyet.ts).
+  // Cần NODE_ADMIN_TOKEN (>= 16 ký tự, do quản trị nút tự đặt, KHÔNG gửi cho backend) để duyệt. Không bật strict: token quản trị chỉ dùng nội bộ tiến trình, sinh ngẫu nhiên mỗi lần chạy.
+  const strict = /^(1|true|yes)$/i.test(process.env.NODE_STRICT_GRANTS ?? '');
+  const adminToken = process.env.NODE_ADMIN_TOKEN?.trim();
+  if (strict && (!adminToken || adminToken.length < 16)) throw new Error('NODE_STRICT_GRANTS cần NODE_ADMIN_TOKEN (>= 16 ký tự) để quản trị nút duyệt người/thiết bị/thuộc tính mới.');
+  process.env[`ADMIN_TOKEN_${org}`] = adminToken && adminToken.length >= 16 ? adminToken : randomBytes(16).toString('hex');
   process.env.APPROVER_TOKEN = randomBytes(16).toString('hex');
   startNodes({
     dataDir, storageBase: storage, registryPk: cfg.registryPk, serviceToken: need('MEDABE_SERVICE_TOKEN'), ports: { [org]: port },
-    research: { backendBase: storage }, fetchFn: f, tls: { pfx: readFileSync(need('TLS_P12')), passphrase: need('TLS_PASSWORD') }, only: [org],
+    research: { backendBase: storage }, fetchFn: f, tls: { pfx: readFileSync(need('TLS_P12')), passphrase: need('TLS_PASSWORD') }, only: [org], strictGrants: strict,
   });
   console.log(`Nút ${org} đang chạy riêng ở cổng ${port} (HTTPS). Máy chủ chính: ${storage}. Chỉ giữ share của nút này.`);
+  if (strict) console.log(`Chế độ NÚT ĐỘC LẬP: người/thiết bị/thuộc tính mới chờ quản trị nút duyệt (npx tsx security/src/deploy/nut-duyet.ts --nut=https://<địa chỉ này>:${port} --ca=<ca.pem> danh-sach).`);
   console.log(`READY ${JSON.stringify({ org, port })}`);
 }
 

@@ -27,6 +27,8 @@ export function startNodes(opts: {
   tls?: { pfx: Buffer; passphrase: string };
   /** Chỉ chạy các nút này (mỗi nút trên một máy/tiến trình RIÊNG). Mặc định: cả ba. Chỉ đọc share của nút được chạy. */
   only?: readonly string[];
+  /** Nút độc lập (vá W9): tự kiểm chữ ký thiết bị, chỉ cấp theo sổ cấp quyền riêng đã được quản trị nút duyệt. Xem NodeOptions.strictGrants. */
+  strictGrants?: boolean;
 }) {
   const indexKey = readFileSync(resolve(opts.dataDir, 'dealer', 'index-key.txt'), 'utf8').trim();
   const tokens: Record<string, string> = {};
@@ -39,7 +41,7 @@ export function startNodes(opts: {
     const { app } = createNode({
       dir, org, share, adminToken, registryPk: opts.registryPk, storageBase: opts.storageBase, serviceToken: opts.serviceToken,
       indexKey, requiresApproval: org === 'DienThoai' && !opts.research, approverToken, webhook: opts.webhook, defaultOpen: opts.open,
-      research: opts.research, fetchFn: opts.fetchFn,
+      research: opts.research, fetchFn: opts.fetchFn, strictGrants: opts.strictGrants,
     });
     const s = opts.tls ? createHttps({ pfx: opts.tls.pfx, passphrase: opts.tls.passphrase, minVersion: 'TLSv1.2' }, app) : createHttp(app);
     s.listen((opts.ports ?? NODE_PORTS)[org], '0.0.0.0');

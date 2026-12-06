@@ -58,6 +58,23 @@ describe('gói nút: vùng mạng (--vung-mang)', () => {
   });
 });
 
+describe('gói nút: nút độc lập (--nut-doc-lap, vá W9)', () => {
+  it('bật NODE_STRICT_GRANTS trong cả hai script; token quản trị KHÔNG được ghi sẵn (bản .sh bắt buộc đặt ≥ 16 ký tự, bản .cmd chặn giá trị mẫu)', () => {
+    const { sh, cmd, guide } = make('doc-lap', { strict: true });
+    expect(cmd).toContain('set NODE_STRICT_GRANTS=1');
+    expect(sh).toContain('export NODE_STRICT_GRANTS=1');
+    expect(cmd).toContain('if "%NODE_ADMIN_TOKEN%"=="DIEN-TOKEN-QUAN-TRI-NUT-TU-DAT"');
+    expect(sh).toContain('"${#NODE_ADMIN_TOKEN}" -ge 16');
+    expect(sh).not.toContain("export NODE_ADMIN_TOKEN='");                            // .sh chỉ đọc biến có sẵn, không nhúng token
+    expect(guide).toContain('nut-duyet.ts');
+    expect(guide).toContain('NODE_ADMIN_TOKEN');
+  });
+  it('không bật thì không có biến nào của chế độ độc lập', () => {
+    const { sh, cmd } = make('khong-doc-lap');
+    for (const s of [sh, cmd]) { expect(s).not.toContain('NODE_STRICT_GRANTS'); expect(s).not.toContain('NODE_ADMIN_TOKEN'); }
+  });
+});
+
 describe('gói nút: dùng kho TLS của máy chủ chính (--dung-tls-may-chu)', () => {
   it('thiếu kho TLS thì báo lỗi rõ ràng', () => {
     expect(() => make('tls-thieu', { useServerTls: true })).toThrow(/chưa có kho TLS/);
