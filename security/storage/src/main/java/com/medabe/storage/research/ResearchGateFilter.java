@@ -64,6 +64,7 @@ public class ResearchGateFilter extends OncePerRequestFilter {
             new Route("POST", "/api/v2/admin/users/*/restrict", "user.manage", Kind.SESSION, false),
             new Route("POST", "/api/v2/admin/users/*/restore", "user.manage", Kind.SESSION, false),
             new Route("POST", "/api/v2/admin/users/*/risk-signal", "user.manage", Kind.SESSION, false),
+            new Route("GET", "/api/v2/admin/headers", "user.manage", Kind.SESSION, false),
             new Route("GET", "/api/v2/admin/headers/*/history", "user.manage", Kind.SESSION, false),
             new Route("POST", "/api/v2/admin/headers/*/restore", "user.manage", Kind.SESSION, false),
             new Route("POST", "/api/v2/admin/records/*/restore-envelope", "user.manage", Kind.SESSION, false),

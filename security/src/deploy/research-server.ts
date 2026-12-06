@@ -178,7 +178,9 @@ Mat khau TAM: ${tmp}
   const stack = await startResearchStack({
     dataDir, host: '127.0.0.1', nodeHost, sans, passwordIterations: 600_000, remoteNodes, tls: orgTls,
     ports: { spring: SPRING_PORT, nodes: { BenhVien: n1, SoYTe: n2, DienThoai: n3 } },
-    persist: { dbUrl: `jdbc:h2:file:${join(dataDir, 'db', 'medabe').replace(/\\/g, '/')}`, ...secrets },
+    // WRITE_DELAY=0: mỗi commit được ghi xuống đĩa ngay (mặc định H2 là 500 ms => tắt cứng sau khi lưu có thể mất bản ghi cuối). Nạp hàng loạt chậm hơn chút;
+    // đặt RESEARCH_DB_WRITE_DELAY_MS=500 (hoặc số ms khác) để đổi lại.
+    persist: { dbUrl: `jdbc:h2:file:${join(dataDir, 'db', 'medabe').replace(/\\/g, '/')};WRITE_DELAY=${/^\d{1,5}$/.test(env.RESEARCH_DB_WRITE_DELAY_MS ?? '') ? env.RESEARCH_DB_WRITE_DELAY_MS : 0}`, ...secrets },
     legacyBridge: true, seedUsers: seed, initialSchedule: env.RESEARCH_GIO_THAT ? null : undefined, evidence: false,
     env: { MEDABE_BYT_URL: `https://127.0.0.1:${BYT_PORT_USED}`, MEDABE_BYT_PK: bytPublicKey(dataDir), MEDABE_RESEARCH_ADMIN_MFA: env.RESEARCH_ADMIN_MFA === '0' ? 'false' : 'true', ...recoverEnv },      // Quản trị BẮT BUỘC xác thực hai lớp (RESEARCH_ADMIN_MFA=0 để tắt)   // máy khách ghim khoá công khai của cổng; địa chỉ được đổi sang máy chủ mà máy khách đang kết nối
   });

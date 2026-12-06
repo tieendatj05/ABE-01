@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertsPanel, StatusPill, classify, summarize, useNewHighAlert, type AuditRow } from './Alerts.js';
+import { HeaderRestore } from './HeaderRestore.js';
 import { session } from './session.js';
 import { log, run } from './ui.js';
 
@@ -222,6 +223,7 @@ Xoá bí mật xác thực hai lớp, đăng xuất mọi phiên. Tài khoản s
           : <p className="muted">Chưa có thu hồi nào: mọi thuộc tính ở bộ đếm 0.</p>}
       </section>
       )}
+      {tab === 'epoch' && <HeaderRestore />}
 
       {tab === 'time' && (
       <section>

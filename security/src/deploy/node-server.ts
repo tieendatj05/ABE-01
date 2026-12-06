@@ -1,6 +1,6 @@
 // MỘT NÚT CẤP KHOÁ chạy RIÊNG, ở máy/tiến trình KHÁC máy chủ chính. Mỗi nút giữ đúng MỘT share Shamir (ngưỡng 2-trên-3); chỉ khi share nằm ở các bên khác nhau thì
 // "hai nút phải đồng ý" mới có nghĩa bảo mật (nếu cả ba share cùng nằm trên máy chủ thì ai có quyền máy chủ đều ghép lại được).
-//   Chuẩn bị gói cho nút: npx tsx security/src/deploy/tach-nut.ts --org=SoYTe --dich=<thư mục> (xem tach-nut.ts), chép sang máy kia, chạy chay-nut.cmd.
+//   Chuẩn bị gói cho nút: npx tsx security/src/deploy/tach-nut.ts --org=SoYTe --dich=<thư mục> (xem tach-nut.ts), chép sang máy kia, chạy chay-nut.cmd (Windows) hoặc `bash chay-nut.sh` (Linux/macOS).
 //   Biến môi trường (chay-nut.cmd đã điền sẵn):
 //     NODE_ORG=BenhVien|SoYTe|DienThoai   NODE_DATA_DIR=<thư mục có nodes/<ORG>/share.json và dealer/index-key.txt>   NODE_PORT=<cổng>
 //     STORAGE_URL=https://<máy chủ chính>:8443   CA_FILE=<ca.pem>   MEDABE_SERVICE_TOKEN=<token dịch vụ>   TLS_P12=<kho PKCS12 của nút>   TLS_PASSWORD=<mật khẩu kho>

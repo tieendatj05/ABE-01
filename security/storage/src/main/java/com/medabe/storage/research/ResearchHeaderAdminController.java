@@ -59,6 +59,32 @@ public class ResearchHeaderAdminController {
 
     private static String shortId(String id) { return id.substring(0, Math.min(8, id.length())); }
 
+    /**
+     * Danh sach header (moi nhat truoc) de giao dien quan tri chon header can xem lich su / khoi phuc: chi metadata (id, policy, thoi diem, so phien ban luu).
+     * Mac dinh chi tra header DA TUNG BI THAY (co it nhat 1 phien ban cu), vi chi nhung header nay moi co the khoi phuc; ?tatca=true de xem het. Toi da 100 dong.
+     */
+    @GetMapping("/api/v2/admin/headers")
+    public Map<String, Object> list(HttpServletRequest req, @org.springframework.web.bind.annotation.RequestParam(name = "tatca", defaultValue = "false") boolean all) {
+        require(req);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        headers.findAll().stream()
+            .sorted((a, b) -> {
+                Instant x = a.updatedAt != null ? a.updatedAt : Instant.EPOCH, y = b.updatedAt != null ? b.updatedAt : Instant.EPOCH;
+                return y.compareTo(x);
+            })
+            .forEach(h -> {
+                if (rows.size() >= 100) return;
+                int versions = history.list(h).size();
+                if (!all && versions == 0) return;
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("id", h.id); m.put("policy", h.policy == null ? "" : h.policy);
+                m.put("capNhatLuc", h.updatedAt == null ? "" : h.updatedAt.toString());
+                m.put("soPhienBanCu", versions);
+                rows.add(m);
+            });
+        return Map.of("headers", rows, "tatCa", all);
+    }
+
     /** Lich su header: chi tra metadata (khong tra khoa boc/hang ABE). `by` = tai khoan da thay phien ban do bang phien ban sau no. */
     @GetMapping("/api/v2/admin/headers/{id}/history")
     public Map<String, Object> historyOf(HttpServletRequest req, @PathVariable String id) {

@@ -11,7 +11,7 @@
   },
   "W1_tanCong": {
     "policyDung": "Author OR Role:TiepDon OR Role:BacSi ... (Hành chính)",
-    "policyGiaMao": "MED:Author:u-118ba261-e24c-4fd8-a888-142b35c6ebbc OR (MED:Role:BacSi AND MED:Khoa:Mat) OR (MED:Role:GiamSat AND MED:Auth:MFA)",
+    "policyGiaMao": "MED:Author:u-315a415f-2664-44f5-a2dc-06ff369b10a5 OR (MED:Role:BacSi AND MED:Khoa:Mat) OR (MED:Role:GiamSat AND MED:Auth:MFA)",
     "ketQuaMayChu": "POLICY_MISMATCH"
   },
   "W1_hauQua_BacSiNhi": "MỞ ĐƯỢC",
@@ -26,8 +26,8 @@
     "ketQuaMayChu": "OK (được chấp nhận)",
     "bacSiNhi": "KHÔNG MỞ ĐƯỢC: Giải mã thất bại: khoá lỗi thời hoặc bản ghi bị can thiệp",
     "nhatKyRewrap": [
-      "v2.header.rewrap id=fb3e62d0 policy-giu-nguyen=false thiet-bi=8f05dd181ed669c9",
-      "v2.header.rewrap id=fb3e62d0 policy-giu-nguyen=true thiet-bi=d6c84e831e656d25"
+      "v2.header.rewrap id=25936637 policy-giu-nguyen=false thiet-bi=4f561b20903dba28",
+      "v2.header.rewrap id=25936637 policy-giu-nguyen=true thiet-bi=26a35a48ae04655c"
     ]
   },
   "W4b_khacPhuc": {
@@ -36,9 +36,9 @@
     "thieuLyDo": "REASON_REQUIRED",
     "bacSiNhiSauKhoiPhuc": "MỞ ĐƯỢC",
     "nhatKy": [
-      "v2.header.rewrap id=fb3e62d0 policy-giu-nguyen=false thiet-bi=8f05dd181ed669c9",
-      "v2.header.rewrap id=fb3e62d0 policy-giu-nguyen=true thiet-bi=d6c84e831e656d25",
-      "v2.header.restore id=fb3e62d0 phien-ban=0 ly-do=\"Khoi phuc header bi ghi de bang khoa boc rac (kiem thu GIA LA"
+      "v2.header.rewrap id=25936637 policy-giu-nguyen=false thiet-bi=4f561b20903dba28",
+      "v2.header.rewrap id=25936637 policy-giu-nguyen=true thiet-bi=26a35a48ae04655c",
+      "v2.header.restore id=25936637 phien-ban=0 ly-do=\"Khoi phuc header bi ghi de bang khoa boc rac (kiem thu GIA LA"
     ]
   },
   "W4c_phongBiMotBanGhi": {

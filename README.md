@@ -72,9 +72,26 @@ Bộ đầy đủ (hàng chục GB) **không** nằm trong repo; link tải ở 
 ## Không nằm trong repo
 
 Dữ liệu chạy (`data-research/`), danh sách tài khoản mẫu kèm mật khẩu (`TAI_KHOAN_NHAN_VIEN_DEMO.md`), bản đóng gói đầy đủ (`release/`), bộ ảnh y khoa đầy đủ (chỉ có 10 người mẫu ở trên).
-Thư mục `data-demo/` và tệp `.demo-mfa.json` **có trong repo** (dữ liệu và bí mật MFA của môi trường demo, dùng một lần): đừng dùng lại cho hệ thống thật. Các bản build (`app/web/dist/`, `security/storage/target/`) cũng được đưa lên để chạy thử không cần dựng lại.
+Bí mật MFA và khoá quản trị của môi trường demo (`.demo-mfa.json`, `data-demo/admin-secrets.json`) **không còn được theo dõi** trong git; các commit cũ vẫn chứa chúng nên hãy coi là đã lộ và tạo lại (đăng ký lại MFA) nếu từng dùng cho thứ gì ngoài demo cục bộ. Thư mục `data-demo/` (CSDL demo cũ kèm khoá demo của nó) có trong repo chỉ để minh hoạ, coi như công khai. Các bản build (`app/web/dist/`, `security/storage/target/`) được đưa lên để chạy thử không cần dựng lại.
 Ảnh chữ ký minh hoạ của bác sĩ (`app/web/src/data/chuky/*.png`, lấy từ danh mục mẫu KSK) **có trong repo**; chữ ký có giá trị trong app là chữ ký số ECDSA, không phụ thuộc vào ảnh này. Mật khẩu của tài khoản mẫu dùng trong test nằm trong mã (`security/src/deploy/research-stack.ts`) — **chỉ để chạy thử**, đừng dùng cho hệ thống thật.
+
+## Tách nút cấp khoá sang máy khác
+
+Mặc định cả 3 nút cấp khoá chạy chung một máy, nên ngưỡng 2-trên-3 chưa có ý nghĩa bảo mật. Để tách (máy chủ chính chỉ được giữ tối đa 1 share):
+
+```bash
+# 0) (khuyên dùng) đặt "diaChiCoDinh" = IP LAN/Tailscale của cả hai máy trong data-research/cau-hinh-may-chu.json, chạy lại máy chủ để cấp lại chứng chỉ
+# 1) trên máy chủ chính: tạo gói nút (thêm --vung-mang nếu hai máy nối qua Tailscale/VPN/mạng ảo)
+npx tsx security/src/deploy/tach-nut.ts --org=SoYTe --dich=E:/GoiNut-SoYTe --may-chu=https://<IP-máy-chủ>:8443 --dung-tls-may-chu --vung-mang=TAILSCALE:100.64.0.0/10
+# 2) chép gói bằng USB sang máy kia (Windows: chay-nut.cmd; Linux/macOS: MEDABE_PROJECT_DIR=<thư mục dự án> bash chay-nut.sh), mở cổng 9102
+# 3) máy chủ chính: thêm "nutTuXa": {"SoYTe": "https://<IP-máy-kia>:9102"} vào cau-hinh-may-chu.json, đặt cùng MEDABE_NETWORK_ZONES, khởi động lại, thử đăng nhập
+# 4) gỡ share khỏi máy chủ chính (chỉ đổi tên, không xoá)
+npx tsx security/src/deploy/tach-nut.ts --org=SoYTe --xoa-khoi-may-nay --xac-nhan-nut-moi=https://<IP-máy-kia>:9102
+```
+
+Lưu ý: máy ảo trên cùng máy vật lý **không** tính là máy riêng (người có quyền trên máy thật đọc được ổ đĩa ảo). Nút chỉ nhận request từ loopback, từ cùng subnet của card mạng thật, hoặc từ vùng khai báo trong `MEDABE_NETWORK_ZONES` (card Tailscale/VMware bị bỏ qua), nên quên `--vung-mang` sẽ gặp `403 LAN_ONLY`.
 
 ## Giới hạn đã biết
 
-Khoá/bản mã đã sao chép vẫn mở được dữ liệu cũ (đặc tính của ABE); app web từ máy khác được chuyển sang HTTPS (cổng 5443) và có SRI + CSP, nhưng từ chính máy chủ vẫn dùng HTTP loopback; 3 nút cấp khoá chạy chung một máy trong demo. Chi tiết và cách tái hiện: mục 9 và 13.4 của báo cáo.
+Khoá/bản mã đã sao chép vẫn mở được dữ liệu cũ (đặc tính của ABE); app web từ máy khác được chuyển sang HTTPS (cổng 5443) và có SRI + CSP, nhưng từ chính máy chủ vẫn dùng HTTP loopback; mặc định 3 nút cấp khoá chạy chung một máy (có công cụ tách ở mục trên, chưa kiểm chứng trên nhiều máy thật).
+**Nút cấp khoá tin đánh giá của backend** (luồng nghiên cứu): khi đổi vé, nút cấp đúng danh sách thuộc tính mà backend trả về cho GID đó. Tách nút chống được việc đánh cắp share/ổ đĩa ở một nơi, nhưng **chưa** chống được kẻ chiếm chính backend (backend có thể khai bất kỳ GID/thuộc tính nào). Muốn chống cần xác thực độc lập ở từng nút (chữ ký từ bên thứ ba, hoặc danh sách cấp quyền riêng của mỗi nút như luồng cũ). Chi tiết và cách tái hiện: mục 9 và 13.4 của báo cáo.

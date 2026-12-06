@@ -418,9 +418,10 @@ Trạng thái kiểm lại lần cuối: **K1, K4, K5, K7, K8 đã chạy lại*
 | W5 | 2/3 nút cấp khoá bị chiếm | Suy ra từ thiết kế | Chưa tấn công thử; cả 3 nút chạy chung máy trong demo (có `tach-nut.ts`, `node-server.ts` để tách) |
 | W6 | Người được đọc chép bản rõ | Cố hữu | Giảm: Giám sát cần MFA + lý do, cảnh báo đọc dồn dập |
 | W7 | Máy chủ thấy siêu dữ liệu | Cố hữu theo thiết kế | — |
-| W8 | Ghi đè header bằng **khoá bọc rác** làm người khác không mở được | Lỗi riêng của app (máy chủ không có DEK để kiểm) | **Giảm thiểu**: lưu 5 phiên bản, truy ra tài khoản, quản trị khôi phục có lý do. **Chưa ngăn được lúc ghi; chưa có giao diện khôi phục** (chỉ API) |
+| W8 | Ghi đè header bằng **khoá bọc rác** làm người khác không mở được | Lỗi riêng của app (máy chủ không có DEK để kiểm) | **Giảm thiểu**: lưu 5 phiên bản, truy ra tài khoản, quản trị khôi phục có lý do. **Chưa ngăn được lúc ghi.** Đã có giao diện khôi phục (tab *Quyền ABE* → "Khôi phục header khoá chung": liệt kê header đã từng bị thay, xem ai thay lúc nào, khôi phục kèm lý do; API `GET /api/v2/admin/headers`) |
+| W9 | **Nút cấp khoá tin đánh giá của backend** (luồng nghiên cứu): khi đổi vé, nút cấp đúng danh sách thuộc tính backend trả về cho GID đó (`node.ts` → `/v2/partials`, `ResearchKeyController.redeem`) | Suy ra từ thiết kế (đọc mã) | **Chưa vá, chưa tấn công thử.** Tách nút chống được việc đánh cắp share/ổ đĩa ở một nơi, nhưng kẻ chiếm chính backend có thể khai GID/thuộc tính bất kỳ cho các nút. Muốn chống cần xác thực độc lập ở từng nút (chữ ký bên thứ ba hoặc danh sách cấp quyền riêng của mỗi nút như luồng cũ) |
 
-**Còn lại, nói thẳng:** 3 nút chung một máy; không có thông báo ngoài (email/SMS); khôi phục header chưa có giao diện; bản đóng gói `release/` (05/11) chưa có các thay đổi mới; mô phỏng B0/B1 trong tiến trình (không có KMS/mạng thật); biểu mẫu chưa đối chiếu đầy đủ với quy định hiện hành (Thông tư 25/2026) — **chưa xác minh**.
+**Còn lại, nói thẳng:** 3 nút mặc định chạy chung một máy (đã có công cụ tách nút + bản Linux, `tach-nut.ts`; **chưa kiểm chứng trên nhiều máy thật**; máy ảo cùng máy vật lý không tính là máy riêng); không có thông báo ngoài (email/SMS); bản đóng gói `release/` (05/11) chưa có các thay đổi mới; mô phỏng B0/B1 trong tiến trình (không có KMS/mạng thật); biểu mẫu chưa đối chiếu đầy đủ với quy định hiện hành (Thông tư 25/2026) — **chưa xác minh**.
 
 ---
 

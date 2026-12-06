@@ -136,6 +136,14 @@ describe.skipIf(!JAR)('W4b/W4c. Khắc phục: lịch sử + khôi phục bởi 
     const hist = await qt.api<{ lichSu: { index: number; thayBoi: string; policy: string }[] }>('GET', `/api/v2/admin/headers/${headerId}/history`);
     expect(hist.lichSu.length).toBeGreaterThanOrEqual(1);
     expect(hist.lichSu[0].thayBoi).toBe(matId);                                                    // người đã ghi đè phiên bản hiện tại
+    // Danh sách cho giao diện quản trị (chọn header cần khôi phục): header vừa bị thay phải có mặt; ?tatca=true là tập lớn hơn; người không phải quản trị bị từ chối.
+    const list = await qt.api<{ headers: { id: string; soPhienBanCu: number }[]; tatCa: boolean }>('GET', '/api/v2/admin/headers');
+    expect(list.tatCa).toBe(false);
+    expect(list.headers.some((h) => h.id === headerId && h.soPhienBanCu >= 1)).toBe(true);
+    const listAll = await qt.api<{ headers: { id: string }[]; tatCa: boolean }>('GET', '/api/v2/admin/headers?tatca=true');
+    expect(listAll.tatCa).toBe(true);
+    expect(listAll.headers.length).toBeGreaterThanOrEqual(list.headers.length);
+    expect(await errOf((await login('bsmat01')).api('GET', '/api/v2/admin/headers'))).not.toMatch(/^OK/);
     const noReason = await errOf(qt.api('POST', `/api/v2/admin/headers/${headerId}/restore`, { index: 0, reason: 'ngan' }));
     expect(noReason).toMatch(/REASON_REQUIRED|400/);
     await qt.api('POST', `/api/v2/admin/headers/${headerId}/restore`, { index: 0, reason: 'Khoi phuc header bi ghi de bang khoa boc rac (kiem thu GIA LAP)' });

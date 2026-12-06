@@ -70,6 +70,10 @@ describe.skipIf(!JAR)('A. Gói nút và gỡ share khỏi máy chủ chính', ()
     const cmd = readFileSync(join(pkg.SoYTe, 'chay-nut.cmd'), 'utf8');
     expect(cmd).toContain('NODE_ORG=SoYTe');
     expect(cmd).toContain('node-server.ts');
+    const sh = readFileSync(join(pkg.SoYTe, 'chay-nut.sh'), 'utf8');   // bản cho Linux/macOS: LF (CRLF làm bash lỗi), cùng biến môi trường
+    expect(sh).toContain('NODE_ORG=SoYTe');
+    expect(sh).toContain('node-server.ts');
+    expect(sh).not.toContain('\r');
   });
 
   it('gỡ share khỏi máy chủ: từ chối khi nút mới KHÔNG khớp; đổi tên (không xoá) khi khớp; máy chủ còn giữ tối đa 1 share', async () => {
