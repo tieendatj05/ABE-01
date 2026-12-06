@@ -248,7 +248,17 @@ Tài liệu policy do **registry ký (Ed25519)**; máy khách kiểm chữ ký t
 | Nhập 100 bản hành chính | 0,3 s | 13,3 s |
 | Dung lượng lưu một bản ghi | 256 B (rõ 192 B) | **3.846 B** |
 
-Xin khoá riêng mất ~395 ms; đăng nhập thiết bị mới ~3,4 s. Ở báo cáo đối chứng ảnh (13/11): header ABE ~8 KB so với 240 B (B1) và 120 B (B0); mở lại một vùng ~101 ms so với ~0,1 ms. Kết luận: ABE chậm hơn **2–3 bậc** ở phần mật mã nhưng vẫn dưới ~1 s mỗi lần mở với dữ liệu nhỏ. Với ảnh y khoa thật (lớn hơn) phần ABE không đổi, phần AES tăng theo kích thước — **chưa đo**.
+Xin khoá riêng mất ~395 ms; đăng nhập thiết bị mới ~3,4 s. Ở báo cáo đối chứng ảnh (13/11): header ABE ~8 KB so với 240 B (B1) và 120 B (B0); mở lại một vùng ~101 ms so với ~0,1 ms. Kết luận: ABE chậm hơn **2–3 bậc** ở phần mật mã nhưng vẫn dưới ~1 s mỗi lần mở với dữ liệu nhỏ. Với ảnh lớn hơn, phần ABE không đổi còn phần phụ thuộc kích thước tăng theo. **Đã đo (06/12/2026)** bằng `npx tsx security/src/research/bench-anh-lon.ts` (kết quả ở `NGHIEN_CUU_CPABE/benchmark-anh-lon.json`), qua `saveImage`/`openImage` của app thật, 5 mẫu mỗi ô, một máy, loopback, byte ảnh ngẫu nhiên, một ảnh gốc + một vùng:
+
+| Ảnh gốc | Lưu ảnh | Mở ảnh (tác giả, có ảnh gốc) | AES-256-GCM thuần (mã + giải) |
+|---|---|---|---|
+| ~1 KB | 542 ms | 106 ms | 0,2 ms |
+| 0,25 MiB | 596 ms | 125 ms | 0,6 ms |
+| 1 MiB | 860 ms | 211 ms | 2 ms |
+| 3 MiB | 1,6 s | 410 ms | 5 ms |
+| 6 MiB (giới hạn của app) | 2,7 s | 747 ms | 10 ms |
+
+Phần cố định (~0,5 s khi lưu, ~0,1 s khi mở) là ABE và gọi API; phần tăng theo kích thước khoảng 0,36 s/MiB khi lưu và 0,11 s/MiB khi mở, trong khi AES-GCM thuần chỉ ~1,7 ms/MiB. Nghĩa là phần tăng theo kích thước **không nằm ở AES-GCM**; nó nằm ở các bước còn lại của đường đi (băm SHA-256 ở JavaScript, base64, JSON, truyền qua loopback), **chưa tách riêng từng bước**. ABE chỉ bọc khoá của mỗi bản ghi nên không đắt thêm khi ảnh lớn. Số này **không gồm** giải mã PNG/JPEG, độ trễ mạng thật, và chỉ tới giới hạn 6 MiB của app (ảnh lớn hơn như DICOM nhiều lát được lưu từng lát).
 
 **Giới hạn cố hữu của ABE (đã tái hiện bằng test):**
 1. **Không rút được khoá đã cấp.** Bản mã đã sao chép trước + khoá cũ vẫn mở được ngoại tuyến. Epoch chỉ có tác dụng với bản mã **mới** hoặc **đã bọc lại**.

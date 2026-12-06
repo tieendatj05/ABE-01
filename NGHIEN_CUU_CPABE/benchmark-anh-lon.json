@@ -1,0 +1,54 @@
+{
+  "dieuKien": {
+    "node": "v24.19.0",
+    "os": "win32 10.0.26100",
+    "cpu": "AMD Ryzen 7 6800HS with Radeon Graphics         ",
+    "ram_GB": 15.3,
+    "mauMoiO": 5,
+    "ghiChu": "Một máy, loopback; Spring + 3 nút + máy khách cùng máy; byte ảnh gốc ngẫu nhiên; giới hạn ảnh gốc của app = 6291456 byte. Không gồm giải mã PNG/JPEG và độ trễ mạng thật."
+  },
+  "ketQua": [
+    {
+      "kichThuocByte": 1049,
+      "kichThuocMiB": 0.001,
+      "luuAnh_ms": 541.7,
+      "moAnh_ms": 106.2,
+      "aesGcmThuan_ms": 0.2
+    },
+    {
+      "kichThuocByte": 262144,
+      "kichThuocMiB": 0.25,
+      "luuAnh_ms": 596.3,
+      "moAnh_ms": 125,
+      "aesGcmThuan_ms": 0.6
+    },
+    {
+      "kichThuocByte": 1048576,
+      "kichThuocMiB": 1,
+      "luuAnh_ms": 860.4,
+      "moAnh_ms": 211.4,
+      "aesGcmThuan_ms": 2
+    },
+    {
+      "kichThuocByte": 3145728,
+      "kichThuocMiB": 3,
+      "luuAnh_ms": 1613.5,
+      "moAnh_ms": 409.9,
+      "aesGcmThuan_ms": 5.3
+    },
+    {
+      "kichThuocByte": 6291456,
+      "kichThuocMiB": 6,
+      "luuAnh_ms": 2719.1,
+      "moAnh_ms": 746.6,
+      "aesGcmThuan_ms": 10.4
+    }
+  ],
+  "nhanXet": {
+    "chiPhiCoDinh_ms": {
+      "luu": 541.7,
+      "mo": 106.2,
+      "ghiChu": "đo với ảnh ~1 KB: gần như toàn bộ là ABE (bọc khoá, xin khoá, chữ ký) + HTTP, không phụ thuộc kích thước"
+    }
+  }
+}

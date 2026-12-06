@@ -51,6 +51,7 @@
     "research:test": "vitest run security/src/research security/src/network",
     "research:test:java": "cd security/storage && mvnw -o test",
     "research:bench": "tsx security/src/research/bench.ts",
+    "research:bench-anh": "tsx security/src/research/bench-anh-lon.ts",
     "research:ui": "vite --config app/research/vite.config.ts",
     "research:ui:build": "vite build --config app/research/vite.config.ts",
     "research:server": "tsx security/src/deploy/research-server.ts",
