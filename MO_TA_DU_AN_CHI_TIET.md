@@ -422,7 +422,7 @@ Trạng thái kiểm lại lần cuối: **K1, K4, K5, K7, K8 đã chạy lại*
 | # | Điểm yếu | Loại | Tình trạng |
 |---|---|---|---|
 | W1 | Người đọc hợp lệ bọc lại header chung sang policy của mục khác → cả lô mất khả năng giải mã | Lỗi riêng của app | **Đã vá** (`validateHeaderRewrap`, `403 POLICY_MISMATCH`) |
-| W2 | Cổng Bộ Y tế chạy HTTP → lộ siêu dữ liệu (không lộ nội dung) | Cấu hình | **Đã vá** ở `research-server.ts` (HTTPS). `demo.ts` cũ chưa đổi |
+| W2 | Cổng Bộ Y tế chạy HTTP → lộ siêu dữ liệu (không lộ nội dung) | Cấu hình | **Đã vá** ở `research-server.ts` (HTTPS). Luồng cũ (`demo.ts`, chưa có TLS): cổng giờ **chỉ nghe loopback** nên không lộ ra mạng (đặt `MEDABE_BYT_BIND_ALL=1` nếu cố ý mở) |
 | W3 | App web qua HTTP, không SRI → kẻ ở giữa sửa JS | Chung cho app mã hoá phía trình duyệt | **Đã vá phần vá được**: HTTPS + chuyển hướng 308 + SRI + CSP. Còn: SRI chỉ phủ JS/CSS vào đầu; truy cập từ chính máy chủ vẫn HTTP loopback; chưa thử trên máy thứ hai thật |
 | W4 | Không thu hồi được khoá đã cấp / bản mã đã sao chép | **Cố hữu ABE** | Giảm bằng epoch + bọc lại, không xoá được |
 | W5 | 2/3 nút cấp khoá bị chiếm | Suy ra từ thiết kế | Chưa tấn công thử; cả 3 nút chạy chung máy trong demo (có `tach-nut.ts`, `node-server.ts` để tách) |

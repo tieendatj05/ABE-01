@@ -7,9 +7,10 @@
 //   npx tsx security/src/deploy/tach-nut.ts --org=SoYTe --xoa-khoi-may-nay --xac-nhan-nut-moi=https://10.0.0.5:9102 [--du-lieu=data-research]
 //     (công cụ hỏi thẳng nút mới xem đúng nút SoYTe, đúng share chưa; đúng thì ĐỔI TÊN share.json trên máy này thành share.json.da-chuyen-<ngày>, không xoá hẳn)
 // QUY TẮC: máy chủ chính chỉ được giữ TỐI ĐA 1 trong 3 share (ngưỡng 2): chuyển ÍT NHẤT 2 nút sang hai bên khác nhau, kể cả khi mỗi bên là một máy riêng của cùng công ty.
-// Gói chứa share và token dịch vụ: chép bằng USB/kênh an toàn, KHÔNG gửi email/chat, xoá bản chép sau khi nút chạy.
+// Gói chứa share và token RIÊNG của nút (không phải token dịch vụ chính): chép bằng USB/kênh an toàn, KHÔNG gửi email/chat, xoá bản chép sau khi nút chạy.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { nodeToken } from '../authority/node-token.js';
 import { tlsFetch } from '../common/tls.js';
 import { parseZones } from '../network/lan.js';
 import { ORGS } from './init.js';
@@ -53,13 +54,14 @@ export function exportNodePackage(o: ExportOptions): string[] {
     const dst = join(out, 'nut-tls.p12'); copyFileSync(resolve(o.tlsP12), dst); made.push(dst);
     tlsLines = ['set TLS_P12=%~dp0nut-tls.p12', `set TLS_PASSWORD=${o.tlsPassword ?? 'ĐIỀN-MẬT-KHẨU-KHO'}`];
   }
-  const token = (JSON.parse(readFileSync(secrets, 'utf8')) as { serviceToken: string }).serviceToken;
+  // Gói chỉ chứa token RIÊNG của nút (dẫn xuất từ token dịch vụ), không chứa token dịch vụ chính.
+  const token = nodeToken((JSON.parse(readFileSync(secrets, 'utf8')) as { serviceToken: string }).serviceToken, o.org);
   const port = o.port ?? PORT[o.org];
   const cmd = [
     '@echo off', 'chcp 65001 >nul', `title KSK - Nut cap khoa ${o.org} (chay rieng)`, 'cd /d "%~dp0"',
     'rem GOI NAY CHUA SHARE + TOKEN: giu bi mat, xoa ban chep thua. Can Node.js va thu muc du an (security\\src\\deploy\\node-server.ts); KHONG can Java.',
     `set NODE_ORG=${o.org}`, 'set NODE_DATA_DIR=%~dp0', `set NODE_PORT=${port}`,
-    `set STORAGE_URL=${o.storageUrl.replace(/\/$/, '')}`, 'set CA_FILE=%~dp0ca.pem', `set MEDABE_SERVICE_TOKEN=${token}`,
+    `set STORAGE_URL=${o.storageUrl.replace(/\/$/, '')}`, 'set CA_FILE=%~dp0ca.pem', `set MEDABE_NODE_TOKEN=${token}`,
     ...(o.zones ? [`set MEDABE_NETWORK_ZONES=${o.zones}`, 'set MEDABE_NETWORK_SAME_SUBNET=true'] : []),
     ...(o.strict ? ['rem NUT DOC LAP: khong tin may chu chinh ve danh tinh/thuoc tinh. Quan tri NUT tu dat NODE_ADMIN_TOKEN (>= 16 ky tu), KHONG gui cho may chu chinh:', 'set NODE_STRICT_GRANTS=1', 'if not defined NODE_ADMIN_TOKEN set NODE_ADMIN_TOKEN=DIEN-TOKEN-QUAN-TRI-NUT-TU-DAT', 'if "%NODE_ADMIN_TOKEN%"=="DIEN-TOKEN-QUAN-TRI-NUT-TU-DAT" (echo Chua dat NODE_ADMIN_TOKEN: sua dong tren hoac dat bien truoc khi chay & pause & exit /b 1)'] : []),
     ...tlsLines,
@@ -74,7 +76,7 @@ export function exportNodePackage(o: ExportOptions): string[] {
     'set -euo pipefail',
     'PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
     `export NODE_ORG=${o.org}`, 'export NODE_DATA_DIR="$PKG_DIR"', `export NODE_PORT=${port}`,
-    `export STORAGE_URL=${q(o.storageUrl.replace(/\/$/, ''))}`, 'export CA_FILE="$PKG_DIR/ca.pem"', `export MEDABE_SERVICE_TOKEN=${q(token)}`,
+    `export STORAGE_URL=${q(o.storageUrl.replace(/\/$/, ''))}`, 'export CA_FILE="$PKG_DIR/ca.pem"', `export MEDABE_NODE_TOKEN=${q(token)}`,
     ...(o.zones ? [`export MEDABE_NETWORK_ZONES=${q(o.zones)}`, 'export MEDABE_NETWORK_SAME_SUBNET=true'] : []),
     ...(o.strict ? [
       '# NUT DOC LAP: khong tin may chu chinh ve danh tinh/thuoc tinh. Quan tri NUT tu dat NODE_ADMIN_TOKEN (>= 16 ky tu) tren may nay, KHONG gui cho may chu chinh.',
@@ -141,7 +143,7 @@ if (process.argv[1]?.endsWith('tach-nut.ts')) {
       const files = exportNodePackage({ dataDir, org, outDir: arg('dich') ?? `GoiNut-${org}`, storageUrl: arg('may-chu') ?? 'https://ĐIỀN-ĐỊA-CHỈ-MÁY-CHỦ:8443', port: arg('cong') ? Number(arg('cong')) : undefined, tlsP12: arg('p12'), tlsPassword: arg('mat-khau'), zones: arg('vung-mang'), useServerTls: process.argv.includes('--dung-tls-may-chu'), strict: process.argv.includes('--nut-doc-lap') });
       if (process.argv.includes('--dung-tls-may-chu') && !arg('p12')) console.log('(!) Gói chứa KHOÁ RIÊNG TLS của máy chủ chính: máy giữ nút giả mạo được máy chủ trước máy khách đã ghim CA. Chấp nhận được khi demo; triển khai thật hãy dùng chứng chỉ riêng cho từng nút (--p12).');
       console.log(`Đã tạo gói nút ${org} (${files.length} tệp) tại ${resolve(arg('dich') ?? `GoiNut-${org}`)} — đọc HUONG-DAN.txt trong đó.`);
-      console.log('Gói chứa share và token dịch vụ: chép bằng USB, không gửi qua mạng/chat, xoá bản chép sau khi dùng.');
+      console.log('Gói chứa share và token riêng của nút: chép bằng USB, không gửi qua mạng/chat, xoá bản chép sau khi dùng.');
     }
   } catch (e) { console.error('LỖI: ' + (e instanceof Error ? e.message : String(e))); process.exit(1); }
 }

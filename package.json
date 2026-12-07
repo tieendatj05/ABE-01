@@ -50,6 +50,7 @@
     "research:stack": "tsx security/src/deploy/research-stack.ts",
     "research:test": "vitest run security/src/research security/src/network",
     "research:test:java": "cd security/storage && mvnw -o test",
+    "security:audit": "npm audit && npm audit --prefix app/mobile",
     "research:bench": "tsx security/src/research/bench.ts",
     "research:bench-anh": "tsx security/src/research/bench-anh-lon.ts",
     "research:ui": "vite --config app/research/vite.config.ts",

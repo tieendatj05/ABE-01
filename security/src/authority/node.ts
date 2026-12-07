@@ -41,7 +41,9 @@ export interface NodeOptions {
   adminToken: string;
   registryPk: string;             // khoá công khai Ed25519 của registry (hex)
   storageBase: string;            // máy chủ lưu trữ: công bố epoch + nhận cảnh báo
-  serviceToken: string;           // token dịch vụ để đẩy sự kiện lên máy chủ lưu trữ
+  serviceToken?: string;          // token dịch vụ để đẩy sự kiện lên máy chủ lưu trữ (nút chạy cùng máy chủ chính)
+  /** Token RIÊNG của nút (xem node-token.ts): nút chạy ở máy khác chỉ cần cái này, không cần token dịch vụ chính. Có thì ưu tiên. */
+  nodeToken?: string;
   requiresApproval?: boolean;     // true: phải có người (điện thoại) bấm duyệt từng yêu cầu cấp khoá
   approverToken?: string;
   breakGlassHours?: number;
@@ -88,10 +90,13 @@ export function createNode(o: NodeOptions) {
     return (await r.json()) as EpochDirectory;
   }
 
+  if (!o.nodeToken && !o.serviceToken) throw new Error('Nút cần nodeToken (token riêng) hoặc serviceToken');
+  const backendAuth = (): Record<string, string> => (o.nodeToken ? { 'x-node-org': o.org, 'x-node-token': o.nodeToken } : { 'x-service-token': o.serviceToken! });
+
   async function alert(type: string, severity: 'INFO' | 'WARN' | 'CRITICAL', detail: string, subject?: string, deviceGid?: string) {
     store.log(o.org, `alert.${type}`, detail);
     const body = JSON.stringify({ source: `node:${o.org}`, type, severity, detail, subject, deviceGid });
-    await f(`${o.storageBase}/api/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-service-token': o.serviceToken }, body }).catch(() => undefined);
+    await f(`${o.storageBase}/api/events`, { method: 'POST', headers: { 'content-type': 'application/json', ...backendAuth() }, body }).catch(() => undefined);
     if (o.webhook) await f(o.webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body }).catch(() => undefined);
   }
 
@@ -126,6 +131,13 @@ export function createNode(o: NodeOptions) {
   }
 
   const app = express();
+  app.disable('x-powered-by');
+  // Nút trả JSON chứa khoá một phần/sổ cấp quyền: không cache, không cho trình duyệt đoán kiểu nội dung, không nhúng khung (giống bộ lọc SecurityHeadersFilter của máy chủ chính).
+  app.use((_q, res, next) => {
+    res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    next();
+  });
   app.use((req, res, next) => {
     if (!isLanPeer(req.socket.remoteAddress ?? '')) return void res.status(403).json({ error: 'LAN_ONLY: chỉ cho phép thiết bị cùng mạng nội bộ' });
     next();
@@ -250,7 +262,7 @@ export function createNode(o: NodeOptions) {
         || attrs.length > 64 || !attrs.every((a) => typeof a === 'string' && a.length < 200)) return void res.status(400).json({ error: 'jti/sig/attrs không hợp lệ' });
       let redeem: Response;
       try {
-        redeem = await f(`${backend}/api/v2/internal/tickets/redeem`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-service-token': o.serviceToken }, body: JSON.stringify({ jti, org: o.org, sig }) });
+        redeem = await f(`${backend}/api/v2/internal/tickets/redeem`, { method: 'POST', headers: { 'content-type': 'application/json', ...backendAuth() }, body: JSON.stringify({ jti, org: o.org, sig }) });
       } catch { return void res.status(502).json({ error: 'BACKEND_UNREACHABLE' }); }
       const g = (await redeem.json().catch(() => ({}))) as { error?: string; gid?: string; userId?: string; devicePub?: string; attrs?: string[]; indexKey?: boolean };
       if (!redeem.ok || !g.gid) {

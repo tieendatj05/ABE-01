@@ -8,6 +8,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { nodeToken } from '../authority/node-token.js';
 import { MedClient } from '../client/medclient.js';
 import { fakePatients } from '../research/fake-data.js';
 import { MemoryDeviceKeyStore } from '../research/keys.js';
@@ -31,7 +32,7 @@ const login = (u: string) => MedClient.signIn(S.baseUrl, u, pw(u), new MemoryDev
 function startRemote(org: string): Promise<void> {
   return new Promise((ok, fail) => {
     const p = spawn(process.execPath, [TSX, 'security/src/deploy/node-server.ts'], {
-      env: { ...process.env, NODE_ORG: org, NODE_DATA_DIR: pkg[org], NODE_PORT: String(ports[org]), STORAGE_URL: S.baseUrl, CA_FILE: join(pkg[org], 'ca.pem'), MEDABE_SERVICE_TOKEN: S.serviceToken,
+      env: { ...process.env, NODE_ORG: org, NODE_DATA_DIR: pkg[org], NODE_PORT: String(ports[org]), STORAGE_URL: S.baseUrl, CA_FILE: join(pkg[org], 'ca.pem'), MEDABE_NODE_TOKEN: nodeToken(S.serviceToken, org),
         TLS_P12: join(pkg[org], 'nut-tls.p12'), TLS_PASSWORD: JSON.parse(readFileSync(join(S.tlsDir, 'tls.json'), 'utf8')).password, REGISTRY_PK: S.registryPk },
       stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
     });

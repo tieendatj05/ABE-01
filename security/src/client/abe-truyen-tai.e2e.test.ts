@@ -184,19 +184,21 @@ describe.skipIf(!JAR)('Chặng 2 — máy khách → cổng liên thông Bộ Y 
   }, 120_000);
 });
 
-describe.skipIf(!JAR)('Chặng 3 — cấu hình phục vụ app web: tệp tĩnh qua HTTP', () => {
-  it('index.html và mã JS của app được phục vụ bằng HTTP thường, không có SRI: kẻ ở giữa mạng có thể SỬA mã chạy trong trình duyệt (nơi giải mã ABE)', () => {
+describe.skipIf(!JAR)('Chặng 3 — cấu hình phục vụ app web: HTTPS + SRI + CSP (đã vá W3), còn lại HTTP loopback', () => {
+  it('máy khác bị chuyển sang HTTPS (308), index.html có SRI + CSP; chỉ truy cập từ chính máy chủ (loopback) còn HTTP', () => {
     const idx = resolve('app/web/dist/index.html');
     expect(existsSync(idx)).toBe(true);
     const html = readFileSync(idx, 'utf8');
     const server = readFileSync(resolve('security/src/deploy/research-server.ts'), 'utf8');
-    const fn = server.slice(server.indexOf('function serveStatic'), server.indexOf('function ensureCaTrusted'));
-    const servedByHttp = /createServer\(/.test(fn) && !/createHttps|node:https/.test(fn);
+    const stat = readFileSync(resolve('security/src/deploy/static-server.ts'), 'utf8');
+    const webLine = server.split(/\r?\n/).find((l) => l.includes("serveStatic(resolve('app/web/dist')")) ?? '';
+    const httpsRedirect = /createHttps/.test(stat) && /writeHead\(308/.test(stat) && /tls:\s*gwTls/.test(webLine) && /httpsPort/.test(webLine);
+    const loopbackStillHttp = /isLoopback\(peer\)/.test(stat);
     const sri = /integrity=/.test(html);
     const csp = /Content-Security-Policy/i.test(html);
-    result.chang3_AppWeb_HTTP = { phucVuBangHTTP: servedByHttp, coSRI: sri, coCSP: csp,
-      ketLuan: 'Mã JS tải qua HTTP nên không có bảo đảm toàn vẹn; CSP chỉ giới hạn nguồn script SAU KHI trang được tải, không chống sửa chính trang qua HTTP. Giải mã ABE chạy trong trình duyệt ⇒ đây là điểm yếu của MỌI ứng dụng mã hoá phía máy khách phân phối qua web (không riêng ABE).' };
-    expect(servedByHttp).toBe(true); expect(sri).toBe(false);
+    result.chang3_AppWeb = { chuyenHuongHTTPSChoMayKhac: httpsRedirect, loopbackConHTTP: loopbackStillHttp, coSRI: sri, coCSP: csp,
+      conLai: 'SRI chỉ phủ JS/CSS khai báo trong index.html; truy cập từ chính máy chủ vẫn qua HTTP loopback (không đi qua mạng); chưa thử trên máy thứ hai thật. Giải mã ABE chạy trong trình duyệt ⇒ phân phối mã web an toàn là điểm yếu chung của mọi ứng dụng mã hoá phía máy khách.' };
+    expect(httpsRedirect).toBe(true); expect(sri).toBe(true); expect(csp).toBe(true); expect(loopbackStillHttp).toBe(true);
   });
 });
 

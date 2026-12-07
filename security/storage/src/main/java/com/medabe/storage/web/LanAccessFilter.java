@@ -18,7 +18,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /** LAN-only boundary uses the socket peer, never forwarding headers. Interfaces are read on every request. */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE + 1)   // sau SecurityHeadersFilter (HIGHEST_PRECEDENCE) de ca phan hoi 403 cung co tieu de bao mat
 public class LanAccessFilter extends OncePerRequestFilter {
     /** Chinh sach mang nhieu VLAN (CIDR duoc cap phep). null (vd kiem thu don le) = hanh vi cu: chi cung subnet voi card vat ly. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)

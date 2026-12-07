@@ -20,7 +20,9 @@ export const NODE_PORTS: Record<string, number> = { BenhVien: 9001, SoYTe: 9002,
 export const ALL_OPERATIONAL_ATTRS = ['Role:TiepDon', 'Role:BacSi', 'Role:KTV', 'Role:KetLuan', 'Khoa:Nhi', 'Khoa:Mat', 'Khoa:TMH', 'Khoa:RHM', 'Khoa:XetNghiem'];
 
 export function startNodes(opts: {
-  open?: { enabled: boolean; attrs: string[] }; ports?: Record<string, number>; dataDir: string; storageBase: string; registryPk: string; serviceToken: string; webhook?: string;
+  open?: { enabled: boolean; attrs: string[] }; ports?: Record<string, number>; dataDir: string; storageBase: string; registryPk: string; serviceToken?: string; webhook?: string;
+  /** Token RIÊNG của nút (chỉ hợp lệ khi chạy ĐÚNG MỘT nút qua `only`); thay cho token dịch vụ chính ở máy ngoài máy chủ. */
+  nodeToken?: string;
   /** Luồng nghiên cứu: bật /v2/partials (cấp khoá theo vé của backend). Nút gọi backend qua fetchFn (vd tlsFetch(CA)). */
   research?: { backendBase: string }; fetchFn?: typeof fetch;
   /** HTTPS cho nút (PKCS#12). Không có => HTTP như cũ. */
@@ -39,7 +41,7 @@ export function startNodes(opts: {
     const approverToken = need('APPROVER_TOKEN');
     tokens[org] = adminToken;
     const { app } = createNode({
-      dir, org, share, adminToken, registryPk: opts.registryPk, storageBase: opts.storageBase, serviceToken: opts.serviceToken,
+      dir, org, share, adminToken, registryPk: opts.registryPk, storageBase: opts.storageBase, serviceToken: opts.nodeToken ? undefined : opts.serviceToken, nodeToken: opts.nodeToken,
       indexKey, requiresApproval: org === 'DienThoai' && !opts.research, approverToken, webhook: opts.webhook, defaultOpen: opts.open,
       research: opts.research, fetchFn: opts.fetchFn, strictGrants: opts.strictGrants,
     });

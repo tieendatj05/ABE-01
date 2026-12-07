@@ -85,9 +85,12 @@ public class ResearchKeyController {
 
     /** Chi nut cap khoa (X-Service-Token) goi. Moi nut doi duoc MOT lan; danh gia lai phien/tai khoan/thiet bi/gio/thuoc tinh luc doi. */
     @PostMapping("/api/v2/internal/tickets/redeem")
-    public synchronized Map<String, Object> redeem(@RequestBody RedeemIn in) {
+    public synchronized Map<String, Object> redeem(@RequestBody RedeemIn in, jakarta.servlet.http.HttpServletRequest req) {
         if (in.jti() == null || !in.jti().matches("[0-9a-f]{32}") || in.org() == null || !in.org().matches("[A-Za-z0-9_-]{1,40}"))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "REDEEM_INVALID");
+        // Nut xac thuc bang token RIENG chi duoc doi ve cho CHINH org cua no (mot nut bi chiem khong doi ho nut khac).
+        if (req.getAttribute(ResearchGateFilter.NODE_ORG) instanceof String nodeOrg && !nodeOrg.equals(in.org()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "NODE_ORG_MISMATCH");
         KeyTicket t = tickets.findById(in.jti()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "TICKET_UNKNOWN"));
         Instant now = clock.instant();
         String why = null;

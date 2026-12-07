@@ -29,6 +29,8 @@ import tools.jackson.databind.ObjectMapper;
 @ConditionalOnProperty(prefix = "medabe.research", name = "enabled", havingValue = "true")
 public class ResearchGateFilter extends OncePerRequestFilter {
     public static final String ATTR = "medabe.principal";
+    /** Thuoc tinh yeu cau: org cua nut khi xac thuc bang token rieng cua nut (X-Node-Org/X-Node-Token). */
+    public static final String NODE_ORG = "medabe.nodeOrg";
     public static final String ACTION = "medabe.action";
     enum Kind { PUBLIC, SESSION, SERVICE }
     record Route(String method, String pattern, String action, Kind kind, boolean deviceRequired) {}
@@ -130,14 +132,16 @@ public class ResearchGateFilter extends OncePerRequestFilter {
         Route route = ROUTES.stream().filter(r -> r.method().equals(req.getMethod()) && matcher.match(r.pattern(), path)).findFirst().orElse(null);
         if (route == null && legacyBridge && !v2) route = LEGACY.stream().filter(r -> r.method().equals(req.getMethod()) && matcher.match(r.pattern(), path)).findFirst().orElse(null);
         if (route == null) { if (!v2) { chain.doFilter(req, res); return; } reply(res, 404, err("NOT_FOUND")); return; }
-        if ("event.report".equals(route.action()) && auth.isService(req)) { chain.doFilter(req, res); return; }      // nut cap khoa bao canh bao bang token dich vu
+        if ("event.report".equals(route.action()) && (auth.isService(req) || auth.nodeOrg(req) != null)) { chain.doFilter(req, res); return; }      // nut cap khoa bao canh bao bang token dich vu hoac token RIENG cua nut
         String ip = req.getRemoteAddr();
         String zone = network.zoneOf(ip);
         req.setAttribute(ACTION, route.action());
 
         IdentityService.Principal principal = null;
         if (route.kind() == Kind.SERVICE) {
-            if (!auth.isService(req)) { reply(res, 401, err("SERVICE_TOKEN_REQUIRED")); return; }
+            String nodeOrg = "key.redeem".equals(route.action()) ? auth.nodeOrg(req) : null;      // token rieng cua nut CHI du de doi ve; moi viec noi bo khac can token dich vu chinh
+            if (!auth.isService(req) && nodeOrg == null) { reply(res, 401, err("SERVICE_TOKEN_REQUIRED")); return; }
+            if (nodeOrg != null) req.setAttribute(NODE_ORG, nodeOrg);
             chain.doFilter(req, res);                        // dich vu noi bo: tu kiem gio trong service (redeem) hoac bang chung
             return;
         }

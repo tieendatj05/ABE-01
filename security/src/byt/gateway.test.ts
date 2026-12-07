@@ -53,6 +53,10 @@ beforeAll(async () => {
 afterAll(() => { server?.close(); server?.closeAllConnections?.(); pubServer?.close(); pubServer?.closeAllConnections?.(); rmSync(dir, { recursive: true, force: true }); });
 
 describe('cổng liên thông Bộ Y tế (mô phỏng)', () => {
+  it('không có TLS thì chỉ nghe loopback (W2: HTTP không được lộ siêu dữ liệu ra mạng)', () => {
+    expect((server.address() as { address: string }).address).toBe('127.0.0.1');
+  });
+
   it('công khai khoá ký và danh sách cơ sở', async () => {
     const r = await (await fetch(base + '/byt/info')).json() as { pk: string; facilities: { ma: string }[] };
     expect(r.pk).toBe(pk);

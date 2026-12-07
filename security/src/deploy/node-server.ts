@@ -3,7 +3,7 @@
 //   Chuẩn bị gói cho nút: npx tsx security/src/deploy/tach-nut.ts --org=SoYTe --dich=<thư mục> (xem tach-nut.ts), chép sang máy kia, chạy chay-nut.cmd (Windows) hoặc `bash chay-nut.sh` (Linux/macOS).
 //   Biến môi trường (chay-nut.cmd đã điền sẵn):
 //     NODE_ORG=BenhVien|SoYTe|DienThoai   NODE_DATA_DIR=<thư mục có nodes/<ORG>/share.json và dealer/index-key.txt>   NODE_PORT=<cổng>
-//     STORAGE_URL=https://<máy chủ chính>:8443   CA_FILE=<ca.pem>   MEDABE_SERVICE_TOKEN=<token dịch vụ>   TLS_P12=<kho PKCS12 của nút>   TLS_PASSWORD=<mật khẩu kho>
+//     STORAGE_URL=https://<máy chủ chính>:8443   CA_FILE=<ca.pem>   MEDABE_NODE_TOKEN=<token RIÊNG của nút> (hoặc MEDABE_SERVICE_TOKEN=<token dịch vụ chính>, không nên đưa sang máy khác)   TLS_P12=<kho PKCS12 của nút>   TLS_PASSWORD=<mật khẩu kho>
 //     REGISTRY_PK=<khoá registry đã ghim, tuỳ chọn nhưng NÊN đặt: không khớp thì nút từ chối chạy>
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -33,7 +33,8 @@ async function main() {
   process.env[`ADMIN_TOKEN_${org}`] = adminToken && adminToken.length >= 16 ? adminToken : randomBytes(16).toString('hex');
   process.env.APPROVER_TOKEN = randomBytes(16).toString('hex');
   startNodes({
-    dataDir, storageBase: storage, registryPk: cfg.registryPk, serviceToken: need('MEDABE_SERVICE_TOKEN'), ports: { [org]: port },
+    dataDir, storageBase: storage, registryPk: cfg.registryPk, ports: { [org]: port },
+    ...(process.env.MEDABE_NODE_TOKEN ? { nodeToken: process.env.MEDABE_NODE_TOKEN } : { serviceToken: need('MEDABE_SERVICE_TOKEN') }),
     research: { backendBase: storage }, fetchFn: f, tls: { pfx: readFileSync(need('TLS_P12')), passphrase: need('TLS_PASSWORD') }, only: [org], strictGrants: strict,
   });
   console.log(`Nút ${org} đang chạy riêng ở cổng ${port} (HTTPS). Máy chủ chính: ${storage}. Chỉ giữ share của nút này.`);

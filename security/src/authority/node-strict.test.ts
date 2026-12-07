@@ -28,6 +28,10 @@ let reply: (req: { jti: string; org: string }) => Record<string, unknown> = () =
 const cleanup: (() => void)[] = [];
 afterEach(() => { cleanup.splice(0).forEach((f) => f()); });
 
+// Cổng mà fetch() từ chối kết nối (WHATWG "bad port") nằm trong dải cổng động của Windows.
+const FETCH_BLOCKED = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+const listen = (app: { listen: (port: number, host: string, cb: () => void) => import('node:http').Server }) => new Promise<import('node:http').Server>((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+
 async function startNode(strictGrants: boolean) {
   const dir = mkdtempSync(join(tmpdir(), 'node-strict-'));
   const { shares } = dealAuthority('MED', 3, 2);
@@ -42,7 +46,8 @@ async function startNode(strictGrants: boolean) {
     dir, org: 'SoYTe', share: shares[1], adminToken: ADMIN, registryPk: '00'.repeat(32), storageBase: 'http://backend.test', serviceToken: 'svc', indexKey: 'k'.repeat(64),
     research: { backendBase: 'http://backend.test' }, fetchFn: mock, strictGrants,
   });
-  const server = await new Promise<import('node:http').Server>((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
+  let server = await listen(app);
+  while (FETCH_BLOCKED.has((server.address() as AddressInfo).port)) { server.close(); server = await listen(app); }   // cổng 0 có thể rơi vào cổng fetch cấm ("bad port")
   cleanup.push(() => { server.close(); server.closeAllConnections?.(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const admin = (path: string, method = 'GET', body?: unknown) => fetch(url + path, { method, headers: { 'x-admin-token': ADMIN, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, body: (await r.json()) as Record<string, any> }));
@@ -167,6 +172,20 @@ describe('W9 — nút cấp khoá tin backend', () => {
       // không có token quản trị (hoặc sai token) thì không duyệt/xem được gì
       expect((await fetch(n.url + '/admin/pending')).status).toBe(401);
       expect((await fetch(n.url + `/admin/pending/${p2.body.pending}/approve`, { method: 'POST', headers: { 'x-admin-token': 'sai-token' } })).status).toBe(401);
+    });
+  });
+
+  describe('tiêu đề bảo mật của nút', () => {
+    it('mọi phản hồi (kể cả 401 và JSON thành công) đều no-store + nosniff + chống nhúng khung, và không lộ x-powered-by', async () => {
+      const n = await startNode(true);
+      for (const path of ['/info', '/admin/pending']) {
+        const r = await fetch(n.url + path);
+        expect(r.headers.get('cache-control')).toBe('no-store');
+        expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(r.headers.get('x-frame-options')).toBe('DENY');
+        expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+        expect(r.headers.get('x-powered-by')).toBeNull();
+      }
     });
   });
 });

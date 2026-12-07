@@ -68,6 +68,28 @@ public class Auth {
 
     public boolean isService(HttpServletRequest req) { return same(req.getHeader("X-Service-Token"), props.serviceToken()); }
 
+    /**
+     * Token RIENG cua tung nut cap khoa = HMAC-SHA256(token dich vu, "medabe/node-token/v1|" + org). Goi nut dua sang may khac chi chua token nay,
+     * KHONG chua token dich vu chinh: mat goi nut chi cho phep doi ve cua DUNG org do va bao su kien nut do (khong doc bang chung, khong doi dia chi truy cap tu xa).
+     */
+    public static String nodeToken(String serviceToken, String org) {
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(serviceToken.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal(("medabe/node-token/v1|" + org).getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** org cua nut neu header X-Node-Org + X-Node-Token hop le; nguoc lai null. */
+    public String nodeOrg(HttpServletRequest req) {
+        String org = req.getHeader("X-Node-Org"), tok = req.getHeader("X-Node-Token");
+        String svc = props.serviceToken();
+        if (org == null || tok == null || svc == null || svc.isBlank() || !org.matches("[A-Za-z0-9_-]{1,40}")) return null;
+        return same(tok, nodeToken(svc, org)) ? org : null;
+    }
+
     public void siem(HttpServletRequest req) {
         if (!same(req.getHeader("X-Siem-Token"), props.siemToken()) && !same(req.getHeader("X-Admin-Token"), props.adminToken()))
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "siem only");

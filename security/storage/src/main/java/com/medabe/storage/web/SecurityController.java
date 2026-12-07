@@ -124,11 +124,13 @@ public class SecurityController {
         String severity = in.severity() == null ? "INFO" : in.severity();
         if (!SEV.contains(severity)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "severity sai");
         if (in.type() == null || !in.type().matches("[A-Z_]{3,40}")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "type sai");
-        if (auth.isService(req)) {
+        String nodeOrg = auth.nodeOrg(req);
+        if (auth.isService(req) || nodeOrg != null) {
             // Chỉ nút cấp khoá (đã xác thực bằng X-Service-Token) mới được tự khai deviceGid cho sự kiện (vd ai kích hoạt phá-vỡ-kính);
             // thiết bị thường (Bearer) không đi qua nhánh này nên không tự gán deviceGid cho người khác được.
             String gid = in.deviceGid() != null && in.deviceGid().matches("[0-9a-f]{32}") ? in.deviceGid() : null;
-            return Map.of("id", events.record(String.valueOf(in.source()), in.type(), severity, in.detail(), in.subject(), gid).id);
+            String source = nodeOrg != null && !auth.isService(req) ? "node:" + nodeOrg : String.valueOf(in.source());      // token rieng cua nut: khong gia nguon su kien cua nut khac
+            return Map.of("id", events.record(source, in.type(), severity, in.detail(), in.subject(), gid).id);
         }
         DeviceEntity d = auth.device(req);
         if (!DEVICE_TYPES.contains(in.type())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "thiet bi khong duoc gui loai su kien nay");

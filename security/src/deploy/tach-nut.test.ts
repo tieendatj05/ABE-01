@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { nodeToken } from '../authority/node-token.js';
 import { exportNodePackage } from './tach-nut.js';
 
 let root: string, dataDir: string;
@@ -31,7 +32,9 @@ describe('gói nút: bản Linux/macOS', () => {
     const { sh, cmd } = make('co-tls', { tlsP12: p12, tlsPassword: "mat'khau $1" });
     expect(sh).not.toContain('\r');
     expect(sh.startsWith('#!/usr/bin/env bash\n')).toBe(true);
-    expect(sh).toContain(`export MEDABE_SERVICE_TOKEN='to'\\''ken $x "q" ;&'`);
+    expect(sh).toContain(`export MEDABE_NODE_TOKEN='${nodeToken(TOKEN, 'SoYTe')}'`);                   // token RIÊNG của nút (hex), không phải token dịch vụ
+    expect(sh).not.toContain('MEDABE_SERVICE_TOKEN'); expect(cmd).not.toContain('MEDABE_SERVICE_TOKEN');
+    expect(sh).not.toContain('ken $x');                                                                  // token dịch vụ gốc không nằm trong gói
     expect(sh).toContain(`export TLS_PASSWORD='mat'\\''khau $1'`);
     expect(sh).toContain('export STORAGE_URL=\'https://100.64.0.1:8443\'');             // bỏ dấu / cuối
     for (const v of ['NODE_ORG=SoYTe', 'NODE_PORT=9102', 'CA_FILE=', 'node-server.ts']) { expect(sh).toContain(v); expect(cmd).toContain(v); }

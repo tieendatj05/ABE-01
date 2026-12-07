@@ -21,10 +21,10 @@ const procs: ChildProcess[] = [];
 const pw = (u: string): string => DEMO_USERS.find((x) => x.username === u)!.password;
 
 async function start(dataDir: string, extra: Record<string, string> = {}): Promise<{ api: string; ca: string; proc: ChildProcess }> {
-  const ports = { api: await freePort(), ui: await freePort(), web: await freePort(), lookup: await freePort(), byt: await freePort(), nodes: [await freePort(), await freePort(), await freePort()] };
+  const ports = { api: await freePort(), ui: await freePort(), web: await freePort(), webHttps: await freePort(), lookup: await freePort(), byt: await freePort(), nodes: [await freePort(), await freePort(), await freePort()] };
   return new Promise((resolveReady, reject) => {
     const proc = spawn(process.execPath, [TSX, 'security/src/deploy/research-server.ts'], {
-      env: { ...process.env, RESEARCH_DATA_DIR: dataDir, RESEARCH_PORT: String(ports.api), RESEARCH_UI_PORT: String(ports.ui), RESEARCH_WEB_PORT: String(ports.web), RESEARCH_LOOKUP_PORT: String(ports.lookup), RESEARCH_BYT_PORT: String(ports.byt),
+      env: { ...process.env, RESEARCH_DATA_DIR: dataDir, RESEARCH_PORT: String(ports.api), RESEARCH_UI_PORT: String(ports.ui), RESEARCH_WEB_PORT: String(ports.web), RESEARCH_WEB_HTTPS_PORT: String(ports.webHttps), RESEARCH_LOOKUP_PORT: String(ports.lookup), RESEARCH_BYT_PORT: String(ports.byt),
         RESEARCH_NODE_PORTS: ports.nodes.join(','), RESEARCH_NO_BROWSER: '1', RESEARCH_NO_CERT: '1', RESEARCH_DEMO_USERS: '1', ...extra },
       stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
     });
