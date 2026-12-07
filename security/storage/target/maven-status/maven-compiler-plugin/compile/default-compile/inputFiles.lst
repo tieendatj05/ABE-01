@@ -8,6 +8,13 @@ E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\domain\MedicalR
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\domain\Repos.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\domain\ResearchRepos.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\domain\SecurityEvent.java
+E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\guard\AlertNotifier.java
+E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\guard\AttackRules.java
+E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\guard\GuardAdmin.java
+E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\guard\GuardProps.java
+E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\guard\WebGuardController.java
+E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\guard\WebGuardFilter.java
+E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\guard\WebGuardService.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\MedProps.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\research\BaselineVault.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\research\IdentityService.java
@@ -23,6 +30,7 @@ E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\research\Resear
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\research\ResearchCrypto.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\research\ResearchEvidenceController.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\research\ResearchGateFilter.java
+E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\research\ResearchGuardController.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\research\ResearchHeaderAdminController.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\research\ResearchInventoryController.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\research\ResearchKeyController.java

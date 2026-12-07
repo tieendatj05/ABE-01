@@ -70,3 +70,12 @@
 {"id":1,"ts":"2026-12-07T15:05:17.299Z","source":"node:BenhVien","type":"BREAK_GLASS","severity":"CRITICAL","detail":"bs X pha vo kinh","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
 {"id":2,"ts":"2026-12-07T15:05:17.336Z","source":"node:SoYTe","type":"BREAK_GLASS","severity":"CRITICAL","detail":"bs X pha vo kinh","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
 {"id":3,"ts":"2026-12-07T15:05:17.513Z","source":"system","type":"BREAK_GLASS_CLOSED","severity":"INFO","detail":"Dong pha-vo-kinh ho so aaaaaaaa..., bo dem epoch=1","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
+{"id":1,"ts":"2026-12-07T15:31:21.118Z","source":"node:BenhVien","type":"BREAK_GLASS","severity":"CRITICAL","detail":"bs X pha vo kinh","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
+{"id":2,"ts":"2026-12-07T15:31:21.248Z","source":"node:SoYTe","type":"BREAK_GLASS","severity":"CRITICAL","detail":"bs X pha vo kinh","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
+{"id":3,"ts":"2026-12-07T15:31:21.457Z","source":"system","type":"BREAK_GLASS_CLOSED","severity":"INFO","detail":"Dong pha-vo-kinh ho so aaaaaaaa..., bo dem epoch=1","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
+{"id":1,"ts":"2026-12-07T15:39:41.348Z","source":"node:BenhVien","type":"BREAK_GLASS","severity":"CRITICAL","detail":"bs X pha vo kinh","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
+{"id":2,"ts":"2026-12-07T15:39:41.379Z","source":"node:SoYTe","type":"BREAK_GLASS","severity":"CRITICAL","detail":"bs X pha vo kinh","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
+{"id":3,"ts":"2026-12-07T15:39:41.562Z","source":"system","type":"BREAK_GLASS_CLOSED","severity":"INFO","detail":"Dong pha-vo-kinh ho so aaaaaaaa..., bo dem epoch=1","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
+{"id":1,"ts":"2026-12-07T15:42:18.707Z","source":"node:BenhVien","type":"BREAK_GLASS","severity":"CRITICAL","detail":"bs X pha vo kinh","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
+{"id":2,"ts":"2026-12-07T15:42:18.735Z","source":"node:SoYTe","type":"BREAK_GLASS","severity":"CRITICAL","detail":"bs X pha vo kinh","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
+{"id":3,"ts":"2026-12-07T15:42:18.906Z","source":"system","type":"BREAK_GLASS_CLOSED","severity":"INFO","detail":"Dong pha-vo-kinh ho so aaaaaaaa..., bo dem epoch=1","subject":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","deviceGid":null}
