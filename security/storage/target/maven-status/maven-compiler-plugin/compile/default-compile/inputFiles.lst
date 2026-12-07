@@ -55,4 +55,5 @@ E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\web\LanAccessFi
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\web\RecordController.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\web\RegistryController.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\web\SecurityController.java
+E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\web\SecurityHeadersFilter.java
 E:\TLCN\medabe\security\storage\src\main\java\com\medabe\storage\web\WebConfig.java

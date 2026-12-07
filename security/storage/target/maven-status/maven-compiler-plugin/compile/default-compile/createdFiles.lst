@@ -71,11 +71,9 @@ com\medabe\storage\research\ResearchRecordController.class
 com\medabe\storage\research\ScheduleService.class
 com\medabe\storage\service\NetSensorService$Observation.class
 com\medabe\storage\service\GeminiClient$Http.class
-research-policy.json
 com\medabe\storage\research\ResearchGateFilter$Kind.class
 com\medabe\storage\domain\Repos$KeyHeaders.class
 com\medabe\storage\research\ResearchInventoryController.class
-com\medabe\storage\service\NetSensorService$2.class
 com\medabe\storage\domain\Repos.class
 com\medabe\storage\service\EventService$SecurityEventRecorded.class
 com\medabe\storage\research\ResearchKeyController.class
