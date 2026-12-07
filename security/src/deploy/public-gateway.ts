@@ -5,11 +5,13 @@
 //   2) XOÁ mọi header bí mật khách gửi lên (X-Service-Token, X-Admin-Token, X-Siem-Token, X-Medabe-Client-IP, X-Forwarded-*) và tự đặt
 //      X-Medabe-Client-IP = IP khách thật (CF-Connecting-IP) để máy chủ giới hạn đăng nhập/ghi nhật ký đúng người;
 //   3) gom 3 nút cấp khoá về cùng một địa chỉ: /n/<tổ chức>/v2/partials (chỉ POST đúng đường này) và viết lại /api/config cho khớp;
-//   4) giới hạn tốc độ theo IP khách (chống quét/đoán mật khẩu ở tầng ngoài; máy chủ còn khoá tài khoản + giới hạn riêng).
+//   4) giới hạn tốc độ theo IP khách (chống quét/đoán mật khẩu ở tầng ngoài; máy chủ còn khoá tài khoản + giới hạn riêng);
+//   5) agent chống tấn công web: bot dò tìm từ Internet bị phát hiện NGAY TẠI ĐÂY (nếu không, đường lạ chỉ trả 404 và không ai biết).
 // KHÔNG cho Internet đổi cấu hình truy cập từ xa (PUT /api/v2/admin/remote): chỉ người ngồi ở máy chủ (LAN/loopback) bật/tắt được.
 import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { WebGuard } from '../network/web-guard.js';
 
-export interface GatewayOptions { port: number; springPort: number; nodePorts: Record<string, number>; maxPerMinute?: number }
+export interface GatewayOptions { port: number; springPort: number; nodePorts: Record<string, number>; maxPerMinute?: number; guard?: WebGuard }
 
 const ALLOW: RegExp[] = [
   /^GET \/api\/v2\/(status|policy|auth\/challenge|auth\/me|devices|admin\/(schedule|users|devices|audit|remote))$/,
@@ -21,7 +23,7 @@ const ALLOW: RegExp[] = [
   /^(GET|POST|PUT) \/api\/headers(\/[A-Za-z0-9-]+)?$/,
   /^POST \/api\/events$/,
 ];
-const STRIP = new Set(['x-service-token', 'x-admin-token', 'x-siem-token', 'x-approver-token', 'x-medabe-client-ip', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto',
+const STRIP = new Set(['x-service-token', 'x-admin-token', 'x-siem-token', 'x-approver-token', 'x-node-token', 'x-node-org', 'x-medabe-client-ip', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto',
   'x-real-ip', 'forwarded', 'connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'proxy-authorization', 'te', 'trailer', 'host']);
 
 const json = (res: ServerResponse, status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body)); };
@@ -40,7 +42,7 @@ export function startPublicGateway(o: GatewayOptions): Server {
     for (const [k, v] of Object.entries(h)) if (v !== undefined && !STRIP.has(k.toLowerCase())) out[k] = v;
     return out;
   };
-  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
     const ip = String(req.headers['cf-connecting-ip'] ?? '127.0.0.1').split(',')[0].trim();
     const now = Date.now();
     const e = hits.get(ip);
@@ -48,6 +50,8 @@ export function startPublicGateway(o: GatewayOptions): Server {
     if (hits.size > 5000) for (const [k, v] of hits) if (now - v.t > 60_000) hits.delete(k);
     const method = req.method ?? 'GET';
     const url = req.url ?? '/';
+    const refused = o.guard?.check(ip, { method, url, headers: req.headers });
+    if (refused) return void res.writeHead(403, { 'content-type': 'application/json', 'access-control-allow-origin': '*', ...(refused.retryAfterSeconds ? { 'retry-after': String(refused.retryAfterSeconds) } : {}) }).end(JSON.stringify({ error: refused.code, retryAfterSeconds: refused.retryAfterSeconds }));
     if (method === 'OPTIONS') return void res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS' }).end();
 
     // Nút cấp khoá: chỉ POST /n/<tổ chức>/v2/partials
@@ -80,7 +84,9 @@ export function startPublicGateway(o: GatewayOptions): Server {
     up.on('timeout', () => up.destroy());
     up.on('error', () => { if (!res.headersSent) json(res, 502, { error: 'UPSTREAM_UNAVAILABLE' }); else res.destroy(); });
     req.pipe(up);
-  });
+  };
+  // Địa chỉ dị dạng (vd `//[`) làm `new URL` ném lỗi; không bắt thì cả tiến trình máy chủ sập chỉ vì một yêu cầu.
+  const server = createServer((req, res) => { try { handle(req, res); } catch { if (!res.headersSent) json(res, 400, { error: 'BAD_REQUEST' }); else res.destroy(); } });
   server.listen(o.port, '127.0.0.1');
   return server;
 }

@@ -11,6 +11,7 @@ import { initDealer, ORGS } from './init.js';
 import { ALL_OPERATIONAL_ATTRS, NODE_PORTS, startNodes } from './nodes.js';
 import { loadOrCreateSecrets, writeAdminPackage } from './secrets.js';
 import { startDiscovery } from '../network/discovery.js';
+import { createWebGuard, springLink } from '../network/web-guard.js';
 import { startPublicGateway } from './public-gateway.js';
 import { isLanPeer } from '../network/lan.js';
 
@@ -124,7 +125,11 @@ discovery = startDiscovery({ port: springPort, registryPk: cfg.registryPk });
 // Cổng lọc (public-gateway) chỉ nghe loopback; khi được bật, mở đường hầm Cloudflare trỏ VÀO CỔNG LỌC (không bao giờ trỏ thẳng vào Spring/nút).
 if (accounts) {
   const gwPort = Number(process.env.MEDABE_REMOTE_PORT ?? 8099);
-  startPublicGateway({ port: gwPort, springPort, nodePorts });
+  const link = springLink(fetch, base, SERVICE, ADMIN);
+  const mode = process.env.MEDABE_GUARD_MODE;
+  const guard = createWebGuard({ mode: mode === 'monitor' || mode === 'off' ? mode : 'block', allow: (process.env.MEDABE_GUARD_ALLOW ?? '').split(',').map((x) => x.trim()).filter(Boolean), report: link.report });
+  setInterval(() => void guard.syncUnblocks(link.activeBans).catch(() => undefined), 10_000).unref();
+  startPublicGateway({ port: gwPort, springPort, nodePorts, guard });
   const svc = { 'x-service-token': SERVICE, 'content-type': 'application/json' };
   const report = (url: string) => fetch(`${base}/api/v2/internal/remote/url`, { method: 'POST', headers: svc, body: JSON.stringify({ url }) }).catch(() => undefined);
   const cf = ['C:/Program Files (x86)/cloudflared/cloudflared.exe', 'C:/Program Files/cloudflared/cloudflared.exe'].find(existsSync) ?? 'cloudflared';

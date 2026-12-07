@@ -113,6 +113,28 @@ npx tsx security/src/deploy/nut-duyet.ts --nut=... --ca=... --token=... thu-hoi 
 
 Giới hạn còn lại: (1) chỉ duyệt khi đã xác minh người thật bằng kênh **ngoài** (danh sách nhân sự, gọi điện, đối chiếu mã thiết bị); duyệt bừa thì chế độ này không giúp gì; (2) kẻ có cả thiết bị đã duyệt lẫn phiên đăng nhập của người dùng vẫn lấy được khoá như người đó; (3) tốn công vận hành vì mỗi nút duyệt riêng; (4) đã kiểm bằng test đơn vị và e2e với Spring thật (3 nút trong một tiến trình, có chạy CLI qua HTTPS), **chưa** thử trên nhiều máy thật.
 
+## Agent chống tấn công web và cảnh báo khẩn
+
+Máy chủ tự **phát hiện → chặn → khoá địa chỉ → báo cho người vận hành**. Bật sẵn, không cần cài gì thêm. Đây là agent **theo luật**, không dùng AI/mô hình ngôn ngữ và không gửi dữ liệu ra ngoài để phân tích.
+
+| Việc | Chi tiết |
+|---|---|
+| Phát hiện theo mẫu | Chèn SQL, XSS, đọc tệp ngoài thư mục, chèn lệnh, Log4Shell, Spring4Shell, dò tệp bí mật (`/.env`, `/wp-login.php`…), công cụ quét (sqlmap, nikto, nmap…). Luật nằm trong `security/storage/src/main/resources/web-guard-rules.json` |
+| Phát hiện theo hành vi | Dò mật khẩu (12 lần sai/5 phút), bị từ chối dồn dập, quét đường dẫn (30 lần 404/phút), gửi quá nhanh (600 yêu cầu/10 giây) |
+| Bảo vệ | Từ chối yêu cầu (`403`); khoá IP 15 phút → 60 phút → 24 giờ nếu tái phạm. Không bao giờ khoá chính máy chủ (loopback), IP trong danh sách cho phép và thành phần nội bộ có token |
+| Nơi canh | API (Spring), ba cổng giao diện web và cổng truy cập từ xa (Internet) |
+| Báo khẩn | Cửa sổ + âm thanh trên máy chủ; **Telegram** (tới điện thoại) hoặc webhook Slack/Discord; tệp `data-research/canh-bao.log`; đèn đỏ trong màn Quản trị |
+| Quản trị | Tab **Bảo vệ web**: xem địa chỉ bị khoá, mở khoá, xem phát hiện gần đây, gửi cảnh báo thử |
+
+```bash
+npm run canhbao:cauhinh   # nhận cảnh báo trên điện thoại: tạo bot ở @BotFather, dán token, bấm START trên bot; xong khởi động lại máy chủ
+npm run thu:tancong       # diễn tập: gửi vài mẫu tấn công vào chính máy chủ của bạn (chỉ nhận localhost/mạng nội bộ)
+```
+
+Tin gửi ra ngoài chỉ gồm loại sự cố, IP nguồn và giờ (không có dữ liệu bệnh nhân, không có nội dung yêu cầu). Nhiều phát hiện từ cùng một IP được gộp: tối đa 1 tin mỗi 5 phút cho mỗi IP và 20 tin mỗi giờ. Đổi chế độ trong `data-research/cau-hinh-may-chu.json`: `"baoVeWeb": {"cheDo": "block" | "monitor" | "off", "choPhep": ["192.168.1.10"]}`.
+
+Giới hạn: chỉ xét **đường dẫn, tham số và tiêu đề** (không đọc thân yêu cầu); kiểu tấn công mới hoặc lạm dụng đúng quyền sẽ lọt; không chống được tấn công từ chối dịch vụ ở tầng mạng; nhiều người chung một IP (NAT) có thể bị khoá chung; danh sách khoá mất khi khởi động lại; Telegram cần Internet. Kênh Telegram mới kiểm bằng **máy chủ Telegram giả**, chưa gửi thật; việc khoá IP mới kiểm bằng IP giả lập, **chưa** thử từ máy thứ hai thật.
+
 ## Phụ thuộc và tiêu đề bảo mật
 
 - Lỗ hổng đã công bố trong thư viện: ngày 06/12/2026 đã nâng phiên bản để `npm audit` báo 0 lỗi ở cả dự án chính lẫn `app/mobile`, và nâng Spring Boot 4.1.1 → 4.1.3 (Tomcat 11.0.27, Jackson 3.1.8). Chạy lại `npm run security:audit` trước mỗi lần phát hành; lỗ hổng mới được công bố liên tục. Phía Java **chưa** quét bằng công cụ CVE (như OWASP Dependency-Check), mới chỉ lên bản vá mới nhất của Spring Boot.

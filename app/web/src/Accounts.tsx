@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertsPanel, StatusPill, classify, summarize, useNewHighAlert, type AuditRow } from './Alerts.js';
 import { HeaderRestore } from './HeaderRestore.js';
+import { WebGuard } from './WebGuard.js';
 import { session } from './session.js';
 import { log, run } from './ui.js';
 
@@ -21,8 +22,8 @@ const khoaLabel = (csv: string | null) => csv ? csv.split(',').map((k) => KHOAS.
 function KhoaPick({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   return <span className="khoapick">{KHOAS.map(([k, l]) => <label key={k} style={{ flex: 'none', marginRight: 10 }}><input type="checkbox" style={{ minWidth: 0 }} checked={value.includes(k)} onChange={(e) => onChange(e.target.checked ? [...value, k] : value.filter((x) => x !== k))} /> {l}</label>)}</span>;
 }
-type Tab = 'acc' | 'alerts' | 'dev' | 'epoch' | 'time' | 'remote' | 'log';
-const TABS: [Tab, string][] = [['acc', 'Tài khoản'], ['alerts', 'Cảnh báo'], ['dev', 'Máy (thiết bị)'], ['epoch', 'Quyền ABE'], ['time', 'Giờ làm việc'], ['remote', 'Truy cập từ xa'], ['log', 'Nhật ký']];
+type Tab = 'acc' | 'alerts' | 'guard' | 'dev' | 'epoch' | 'time' | 'remote' | 'log';
+const TABS: [Tab, string][] = [['acc', 'Tài khoản'], ['alerts', 'Cảnh báo'], ['guard', 'Bảo vệ web'], ['dev', 'Máy (thiết bị)'], ['epoch', 'Quyền ABE'], ['time', 'Giờ làm việc'], ['remote', 'Truy cập từ xa'], ['log', 'Nhật ký']];
 const DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const DAY_LABEL: Record<string, string> = { MON: 'Thứ 2', TUE: 'Thứ 3', WED: 'Thứ 4', THU: 'Thứ 5', FRI: 'Thứ 6', SAT: 'Thứ 7', SUN: 'Chủ nhật' };
 const fmt = (iso: string) => new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
@@ -196,6 +197,8 @@ Xoá bí mật xác thực hai lớp, đăng xuất mọi phiên. Tài khoản s
       </>}
 
       {tab === 'alerts' && <AlertsPanel s={sum} chainOk={chain} onRefresh={() => void run('Cập nhật cảnh báo', loadAudit)} />}
+
+      {tab === 'guard' && <WebGuard />}
 
       {tab === 'dev' && (
       <section>

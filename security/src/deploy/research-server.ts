@@ -13,6 +13,7 @@ import { connect } from 'node:net';
 import { hostname, networkInterfaces } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { isLanPeer } from '../network/lan.js';
+import { createWebGuard, springLink } from '../network/web-guard.js';
 import { BYT_PORT, bytPublicKey, startGateway } from './byt.js';
 import { serveStatic } from './static-server.js';
 import { WEB_CSP } from './web-headers.js';
@@ -136,12 +137,12 @@ Mat khau TAM: ${tmp}
   }
 
   // ===== CẤU HÌNH ĐỊA CHỈ + CHỨNG CHỈ + NÚT TÁCH RỜI: data-research/cau-hinh-may-chu.json (biến môi trường RESEARCH_* ghi đè) =====
-  interface CauHinh { ghiChu?: string; diaChiCoDinh?: string[]; nutTuXa?: Record<string, string>; chungChiToChuc?: { p12: string; ca: string; matKhau?: string } }
+  interface CauHinh { ghiChu?: string; diaChiCoDinh?: string[]; nutTuXa?: Record<string, string>; chungChiToChuc?: { p12: string; ca: string; matKhau?: string }; canhBao?: { popup?: boolean; telegramToken?: string; telegramChat?: string; webhook?: string }; baoVeWeb?: { cheDo?: string; choPhep?: string[] } }
   const cfgFile = join(dataDir, 'cau-hinh-may-chu.json');
   if (!existsSync(cfgFile)) {
     writeFileSync(cfgFile, JSON.stringify({
-      ghiChu: 'diaChiCoDinh: IP tĩnh/tên máy mà máy khác dùng để vào máy chủ (vd ["192.168.1.50","medabe.congty.local"]) -> chứng chỉ KHÔNG đổi khi đổi mạng. nutTuXa: nút cấp khoá chạy ở máy khác (vd {"SoYTe":"https://10.0.0.5:9102"}), xem node-server.ts. chungChiToChuc: {"p12":"đường dẫn kho PKCS12","ca":"đường dẫn ca.pem","matKhau":"hoặc đặt biến RESEARCH_TLS_PASSWORD"} để dùng chứng chỉ do tổ chức cấp.',
-      diaChiCoDinh: [], nutTuXa: {},
+      ghiChu: 'diaChiCoDinh: IP tĩnh/tên máy mà máy khác dùng để vào máy chủ (vd ["192.168.1.50","medabe.congty.local"]) -> chứng chỉ KHÔNG đổi khi đổi mạng. nutTuXa: nút cấp khoá chạy ở máy khác (vd {"SoYTe":"https://10.0.0.5:9102"}), xem node-server.ts. chungChiToChuc: {"p12":"đường dẫn kho PKCS12","ca":"đường dẫn ca.pem","matKhau":"hoặc đặt biến RESEARCH_TLS_PASSWORD"} để dùng chứng chỉ do tổ chức cấp. canhBao: nơi nhận cảnh báo khẩn (popup trên máy này; telegramToken + telegramChat để nhận trên điện thoại, đặt bằng `npm run canhbao:cauhinh`; webhook Slack/Discord). baoVeWeb: cheDo block|monitor|off, choPhep = các IP không bao giờ bị khoá.',
+      diaChiCoDinh: [], nutTuXa: {}, canhBao: { popup: true, telegramToken: '', telegramChat: '', webhook: '' }, baoVeWeb: { cheDo: 'block', choPhep: [] },
     }, null, 2));
   }
   let cauHinh: CauHinh = {};
@@ -174,6 +175,18 @@ Mat khau TAM: ${tmp}
     orgTls = { dir: dirname(p12), caPem: readFileSync(ca, 'utf8'), caFile: ca, serverP12: p12, password };
     log('Dùng chứng chỉ do tổ chức cấp: ' + p12);
   }
+  // ===== AGENT CHỐNG TẤN CÔNG WEB + CẢNH BÁO KHẨN (mục canhBao / baoVeWeb; biến môi trường MEDABE_GUARD_* / MEDABE_ALERT_* ghi đè) =====
+  const canhBao = cauHinh.canhBao ?? {};
+  const guardMode = env.MEDABE_GUARD_MODE ?? cauHinh.baoVeWeb?.cheDo ?? 'block';
+  if (guardMode !== 'block' && guardMode !== 'monitor' && guardMode !== 'off') throw new Error(`baoVeWeb.cheDo phải là block, monitor hoặc off (đang là "${guardMode}")`);
+  const guardAllow = env.MEDABE_GUARD_ALLOW ?? (cauHinh.baoVeWeb?.choPhep ?? []).join(',');
+  const alertEnv = {
+    MEDABE_GUARD_MODE: guardMode, MEDABE_GUARD_ALLOW: guardAllow,
+    MEDABE_ALERT_POPUP: env.MEDABE_ALERT_POPUP ?? String(canhBao.popup ?? !env.RESEARCH_NO_BROWSER),
+    MEDABE_ALERT_TELEGRAM_TOKEN: env.MEDABE_ALERT_TELEGRAM_TOKEN ?? canhBao.telegramToken ?? '',
+    MEDABE_ALERT_TELEGRAM_CHAT: env.MEDABE_ALERT_TELEGRAM_CHAT ?? String(canhBao.telegramChat ?? ''),
+    MEDABE_ALERT_WEBHOOK: env.MEDABE_ALERT_WEBHOOK ?? canhBao.webhook ?? '',
+  };
   log('Đang khởi động máy chủ (Spring HTTPS + 3 nút cấp khoá)...');
   const stack = await startResearchStack({
     dataDir, host: '127.0.0.1', nodeHost, sans, passwordIterations: 600_000, remoteNodes, tls: orgTls,
@@ -182,16 +195,20 @@ Mat khau TAM: ${tmp}
     // đặt RESEARCH_DB_WRITE_DELAY_MS=500 (hoặc số ms khác) để đổi lại.
     persist: { dbUrl: `jdbc:h2:file:${join(dataDir, 'db', 'medabe').replace(/\\/g, '/')};WRITE_DELAY=${/^\d{1,5}$/.test(env.RESEARCH_DB_WRITE_DELAY_MS ?? '') ? env.RESEARCH_DB_WRITE_DELAY_MS : 0}`, ...secrets },
     legacyBridge: true, seedUsers: seed, initialSchedule: env.RESEARCH_GIO_THAT ? null : undefined, evidence: false,
-    env: { MEDABE_BYT_URL: `https://127.0.0.1:${BYT_PORT_USED}`, MEDABE_BYT_PK: bytPublicKey(dataDir), MEDABE_RESEARCH_ADMIN_MFA: env.RESEARCH_ADMIN_MFA === '0' ? 'false' : 'true', ...recoverEnv },      // Quản trị BẮT BUỘC xác thực hai lớp (RESEARCH_ADMIN_MFA=0 để tắt)   // máy khách ghim khoá công khai của cổng; địa chỉ được đổi sang máy chủ mà máy khách đang kết nối
+    env: { MEDABE_BYT_URL: `https://127.0.0.1:${BYT_PORT_USED}`, MEDABE_BYT_PK: bytPublicKey(dataDir), MEDABE_RESEARCH_ADMIN_MFA: env.RESEARCH_ADMIN_MFA === '0' ? 'false' : 'true', ...alertEnv, ...recoverEnv },      // Quản trị BẮT BUỘC xác thực hai lớp (RESEARCH_ADMIN_MFA=0 để tắt)   // máy khách ghim khoá công khai của cổng; địa chỉ được đổi sang máy chủ mà máy khách đang kết nối
   });
 // Cổng liên thông chạy HTTPS cùng chứng chỉ với máy chủ: HTTP trước đây để lộ siêu dữ liệu (loại mục, tên thuộc tính trong chính sách, chứng chỉ thiết bị) cho kẻ nghe lén trong LAN.
   const gwTls = { pfx: readFileSync(orgTls?.serverP12 ?? join(stack.tlsDir, 'server.p12')), passphrase: orgTls?.password ?? (JSON.parse(readFileSync(join(stack.tlsDir, 'tls.json'), 'utf8')) as { password: string }).password };
   const gateway = startGateway({ dataDir, port: BYT_PORT_USED, registryPk: stack.registryPk, facility: { ma: env.MEDABE_MA_CSKCB ?? 'DEMO0001', ten: 'Cơ sở khám sức khoẻ (demo)' }, tls: gwTls });
   ensureCaTrusted(stack.caFile, stack.caPem);
 
-  const ui = serveStatic(resolve('app/research/dist'), UI_PORT);
-  const web = serveStatic(resolve('app/web/dist'), WEB_PORT, { csp: WEB_CSP, tls: gwTls, httpsPort: WEB_HTTPS_PORT });
-  const lookup = serveStatic(resolve('app/parent/dist'), LOOKUP_PORT);
+  // Ba cổng giao diện không đi qua Spring nên có agent riêng (cùng bộ luật), báo mọi phát hiện về Spring để cảnh báo và khoá luôn ở API.
+  const link = springLink(stack.fetch, stack.baseUrl, stack.serviceToken, secrets.adminToken);
+  const guard = createWebGuard({ mode: guardMode, allow: csv(guardAllow), report: link.report });
+  const guardSync = setInterval(() => void guard.syncUnblocks(link.activeBans).catch(() => undefined), 10_000);
+  const ui = serveStatic(resolve('app/research/dist'), UI_PORT, { guard });
+  const web = serveStatic(resolve('app/web/dist'), WEB_PORT, { csp: WEB_CSP, tls: gwTls, httpsPort: WEB_HTTPS_PORT, guard });
+  const lookup = serveStatic(resolve('app/parent/dist'), LOOKUP_PORT, { guard });
 
   const url = `http://localhost:${UI_PORT}`;
   const webUrl = `http://localhost:${WEB_PORT}`;
@@ -204,6 +221,8 @@ Mat khau TAM: ${tmp}
   log(`Trang đối chiếu nghiên cứu  : ${url}`);
   log(`Dịch vụ HTTPS               : ${stack.baseUrl.replace('127.0.0.1', 'localhost')}   | nút cấp khoá: ${Object.values(stack.nodeUrls).join(' , ')}`);
   log(`Dữ liệu lưu tại      : ${dataDir}`);
+  const kenh = [alertEnv.MEDABE_ALERT_POPUP === 'true' && 'cửa sổ trên máy này', alertEnv.MEDABE_ALERT_TELEGRAM_TOKEN && alertEnv.MEDABE_ALERT_TELEGRAM_CHAT && 'Telegram', alertEnv.MEDABE_ALERT_WEBHOOK && 'webhook'].filter(Boolean);
+  log(`Bảo vệ web           : ${guardMode === 'block' ? 'BẬT (phát hiện → chặn → khoá IP)' : guardMode === 'monitor' ? 'CHỈ GHI NHẬN, không chặn' : 'TẮT'}; cảnh báo khẩn: ${[...kenh, 'tệp canh-bao.log'].join(' + ')}${alertEnv.MEDABE_ALERT_TELEGRAM_TOKEN ? '' : '  (nhận trên điện thoại: npm run canhbao:cauhinh)'}`);
   if (existsSync(firstFile) && readFileSync(firstFile, 'utf8').includes(firstPassword)) {
     log(`Tài khoản quản trị   : quantri01   (lần đầu: mật khẩu TẠM ${firstPassword} — sẽ buộc đổi; nếu đã đổi rồi thì dùng mật khẩu của bạn)`);
   }
@@ -212,7 +231,7 @@ Mat khau TAM: ${tmp}
   log(`READY ${JSON.stringify({ ui: url, web: webUrl, lookup: `http://localhost:${LOOKUP_PORT}`, api: stack.baseUrl, ca: stack.caFile })}`);
   openBrowser(webUrl);
 
-  const shutdown = () => { gateway.server.close(); ui.close(); web.close(); lookup.close(); void stack.stop().finally(() => process.exit(0)); };
+  const shutdown = () => { clearInterval(guardSync); gateway.server.close(); ui.close(); web.close(); lookup.close(); void stack.stop().finally(() => process.exit(0)); };
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) process.on(sig, shutdown);
 }
 

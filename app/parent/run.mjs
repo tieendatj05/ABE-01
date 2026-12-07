@@ -16,7 +16,8 @@ if (!(await up('http://127.0.0.1:8090/api/epochs'))) console.log('Lưu ý: chưa
 if (!(await up(`http://127.0.0.1:${PORT}/`))) {
   const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
   createServer((req, res) => {
-    let p = join(DIST, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    let p;
+    try { p = join(DIST, decodeURIComponent(new URL(req.url, 'http://x').pathname)); } catch { res.writeHead(400).end(); return; }   // địa chỉ dị dạng không được làm sập tiến trình
     if (!p.startsWith(DIST) || !existsSync(p) || statSync(p).isDirectory()) p = join(DIST, 'index.html');
     res.writeHead(200, { 'content-type': types[extname(p)] ?? 'application/octet-stream' });
     createReadStream(p).pipe(res);

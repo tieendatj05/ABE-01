@@ -343,7 +343,15 @@ Câu hỏi: *"Làm sao biết hệ thống đang bị tấn công, có cảnh b�
 - **Kịch bản K8** mô phỏng tấn công dò mật khẩu: 5 lần đăng nhập sai vào một tài khoản tạm → tài khoản bị khoá 15 phút → đèn chuyển đỏ và thanh cảnh báo hiện. **Đã chạy lại trên máy chủ thật và đạt** (ảnh `.test-runs/kich-ban/k8-2-phat-hien.png`).
 - Một lỗi đã tìm ra trong lúc làm: điểm cuối nhật ký trả về **rỗng** khi nhật ký lớn (cắt theo tổng số dòng thay vì theo dòng `v2.*`). Đã sửa ở `ResearchAdminController.audit()` và dựng lại jar.
 
-**Chưa có:** thông báo ra ngoài (email/SMS/điện thoại). Cảnh báo chỉ hiện trong màn quản trị.
+**Agent chống tấn công web (thêm 07/12/2026).** `guard/WebGuardService.java` (API) và `security/src/network/web-guard.ts` (ba cổng giao diện và cổng truy cập từ xa), dùng chung bộ luật `web-guard-rules.json`:
+
+1. **Phát hiện** theo mẫu (chèn SQL, XSS, đọc tệp ngoài thư mục, chèn lệnh, Log4Shell, Spring4Shell, dò tệp bí mật, công cụ quét) và theo hành vi trên từng IP (dò mật khẩu, bị từ chối dồn dập, quét đường dẫn, gửi quá nhanh).
+2. **Bảo vệ**: từ chối yêu cầu, khoá IP 15 phút → 60 phút → 24 giờ. Loopback, danh sách cho phép và thành phần có token không bao giờ bị khoá.
+3. **Báo khẩn**: cửa sổ trên máy chủ, Telegram (tới điện thoại) hoặc webhook, tệp `canh-bao.log`, nhật ký chuỗi băm (đèn đỏ ở màn quản trị). Tin ra ngoài chỉ có loại sự cố, IP, giờ.
+
+Tab **Bảo vệ web** cho quản trị xem và mở khoá. Công cụ: `npm run canhbao:cauhinh`, `npm run thu:tancong`. Kiểm thử: `WebGuardTest.java`, `web-guard.test.ts`, `web-guard.e2e.test.ts` (Spring thật), `public-gateway.test.ts`, và một lần chạy máy chủ nghiên cứu thật ở cổng phụ với Telegram giả.
+
+**Giới hạn:** agent theo luật nên không bắt được mọi tấn công; không đọc thân yêu cầu; không chống DoS tầng mạng; người chung IP có thể bị khoá chung; chưa gửi Telegram thật và chưa thử từ máy thứ hai thật. **Chưa có** email/SMS. Báo khẩn ra ngoài hiện gắn với sự kiện mức CRITICAL; các cảnh báo tính từ nhật ký (như khoá tài khoản) vẫn chỉ hiện trong màn quản trị.
 
 Ở máy chủ còn có **agent bảo vệ** `SecurityAgentService` (bật mặc định): dựa trên **luật**, tự khoá thiết bị khi giải mã thất bại liên tiếp, bị từ chối quyền nhiều lần, đăng ký nhiều thiết bị cùng phần cứng, hoặc lạm dụng phá-vỡ-kính; và `NetSensorService` phát hiện dấu hiệu ARP spoofing bằng cách so IP↔MAC với mốc đã duyệt. Hai thành phần này đến từ giai đoạn chế độ thiết bị; mình chưa kiểm riêng mức độ chúng tham gia trong chế độ tài khoản.
 
@@ -356,6 +364,7 @@ Câu hỏi: *"Làm sao biết hệ thống đang bị tấn công, có cảnh b�
 | Chia ảnh chân dung theo khoa | **Có (học máy thật)** | BlazeFace + FaceMesh qua `@vladmandic/human`, mô hình nằm trong app, **chạy trên máy người nhập, không gọi mạng**; từ các điểm mốc khuôn mặt suy ra 5 vùng. Kết quả chỉ là **đề xuất**, người nhập sửa. |
 | Gợi ý vùng X-quang/CT/MRI | Không | Bộ luật cố định cho nguồn đã biết |
 | Cảnh báo tấn công (màn quản trị) | Không | Quy tắc đếm ngưỡng trên nhật ký |
+| Agent chống tấn công web (`WebGuardService`) | Không | Luật mẫu + ngưỡng hành vi, chạy trong máy chủ, không gọi mạng để phân tích |
 | `SecurityAgentService`, `NetSensorService` | Không | Mã ghi rõ "không gọi mô hình ngôn ngữ nào / không gọi AI" |
 | `AiAnalysisService` + `GeminiClient` | Có, **nhưng tắt** | Gọi Google Gemini để giải thích cảnh báo bằng tiếng Việt. Chỉ bật khi đặt `MEDABE_AI_ENABLED=true` và có `GEMINI_API_KEY`. Chỉ gửi **sự kiện bảo mật đã che bí mật** (không gửi hồ sơ, tên, CCCD, nội dung khám). Có giới hạn 40 lần/giờ, timeout, cache, backoff khi hết quota; hệ thống chạy bình thường nếu AI lỗi. Giao diện gọi nó (`Monitor.tsx`) hiện **không được import ở đâu** trong app. |
 
@@ -399,7 +408,7 @@ Trạng thái kiểm lại lần cuối: **K1, K4, K5, K7, K8 đã chạy lại*
 
 ## 11. Kiểm thử và thực nghiệm
 
-**Bộ kiểm thử:** 28 tệp test TypeScript (`security/src/**`, `app/web/src`) và 12 lớp test Java (`security/storage/src/test`). Mỗi test e2e tự dựng **máy chủ tạm** (Spring HTTPS + 3 nút, cổng ngẫu nhiên, dữ liệu tạm) nên không đụng `data-research/`. Nên chạy **từng tệp**.
+**Bộ kiểm thử:** 33 tệp test TypeScript (`security/src/**`, `app/web/src`) và 15 tệp test Java (`security/storage/src/test`). Mỗi test e2e tự dựng **máy chủ tạm** (Spring HTTPS + 3 nút, cổng ngẫu nhiên, dữ liệu tạm) nên không đụng `data-research/`. Nên chạy **từng tệp**.
 
 **Thực nghiệm ABE (báo cáo 13/11/2026, mỗi nhận định ghi "đã tái hiện" hay "suy ra"):**
 
@@ -430,8 +439,9 @@ Trạng thái kiểm lại lần cuối: **K1, K4, K5, K7, K8 đã chạy lại*
 | W7 | Máy chủ thấy siêu dữ liệu | Cố hữu theo thiết kế | — |
 | W8 | Ghi đè header bằng **khoá bọc rác** làm người khác không mở được | Lỗi riêng của app (máy chủ không có DEK để kiểm) | **Giảm thiểu**: lưu 5 phiên bản, truy ra tài khoản, quản trị khôi phục có lý do. **Chưa ngăn được lúc ghi.** Đã có giao diện khôi phục (tab *Quyền ABE* → "Khôi phục header khoá chung": liệt kê header đã từng bị thay, xem ai thay lúc nào, khôi phục kèm lý do; API `GET /api/v2/admin/headers`) |
 | W9 | **Nút cấp khoá tin đánh giá của backend** (luồng nghiên cứu): khi đổi vé, nút cấp đúng danh sách thuộc tính backend trả về cho GID đó (`node.ts` → `/v2/partials`, `ResearchKeyController.redeem`) | Suy ra từ thiết kế (đọc mã) | **Giảm thiểu bằng chế độ tùy chọn "nút độc lập" (`strictGrants`, `NODE_STRICT_GRANTS=1`, mặc định TẮT).** Mặc định kẻ chiếm backend vẫn khai được GID/thuộc tính bất kỳ. Khi bật, mỗi nút tự kiểm chữ ký thiết bị đã ghim trên vé, chống dùng lại vé, và chỉ cấp theo sổ riêng do quản trị nút duyệt (`nut-duyet.ts`: danh-sach / duyet / so / thu-hoi). Đã kiểm bằng test đơn vị (`node-strict.test.ts`) và e2e Spring thật (`strict-grants.e2e.test.ts`); chưa thử trên nhiều máy thật, và vẫn cần quản trị nút xác minh người thật bằng kênh ngoài |
+| W10 | Một yêu cầu có địa chỉ dị dạng (`GET /%`, `//[`) làm **sập tiến trình** máy chủ giao diện (kéo theo 3 nút cấp khoá chạy cùng tiến trình) và cổng truy cập từ xa | Lỗi riêng của app (từ chối dịch vụ) | **Đã vá** (bắt lỗi, trả `400`); có test `static-server.test.ts`, `public-gateway.test.ts` |
 
-**Còn lại, nói thẳng:** 3 nút mặc định chạy chung một máy (đã có công cụ tách nút + bản Linux, `tach-nut.ts`; **chưa kiểm chứng trên nhiều máy thật**; máy ảo cùng máy vật lý không tính là máy riêng); không có thông báo ngoài (email/SMS); bản đóng gói `release/` (05/11) chưa có các thay đổi mới; mô phỏng B0/B1 trong tiến trình (không có KMS/mạng thật); biểu mẫu chưa đối chiếu đầy đủ với quy định hiện hành (Thông tư 25/2026) — **chưa xác minh**.
+**Còn lại, nói thẳng:** 3 nút mặc định chạy chung một máy (đã có công cụ tách nút + bản Linux, `tach-nut.ts`; **chưa kiểm chứng trên nhiều máy thật**; máy ảo cùng máy vật lý không tính là máy riêng); thông báo ra ngoài mới có Telegram/webhook/cửa sổ Windows cho sự cố mức CRITICAL (chưa có email/SMS); bản đóng gói `release/` (05/11) chưa có các thay đổi mới; mô phỏng B0/B1 trong tiến trình (không có KMS/mạng thật); biểu mẫu chưa đối chiếu đầy đủ với quy định hiện hành (Thông tư 25/2026) — **chưa xác minh**.
 
 ---
 

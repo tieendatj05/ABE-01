@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 // CẢNH BÁO TẤN CÔNG cho quản trị: máy chủ đã ghi sẵn mọi dấu hiệu (đăng nhập sai, khoá tài khoản, bị từ chối quyền, MFA sai, đọc dồn dập, tráo chính sách…)
 // vào NHẬT KÝ CÓ CHUỖI BĂM; màn này đọc nhật ký đó, phân loại, đếm và kết luận "bình thường / cần chú ý / nghi bị tấn công".
-// Giới hạn trung thực: đây là cảnh báo TRÊN MÀN HÌNH (và thông báo của trình duyệt) khi có quản trị đang mở trang; chưa có email/SMS tự động.
+// Đây là phần cảnh báo TRÊN MÀN HÌNH. Khi không ai mở trang, máy chủ (agent web, mức CRITICAL) tự báo qua cửa sổ Windows / Telegram / webhook; chưa có email/SMS.
 export interface AuditRow { seq?: number; ts: string; actor: string; action: string; detail: string }
 export type Level = 'high' | 'warn' | 'info';
 export type Group = 'login' | 'access' | 'abuse' | 'tamper' | 'admin';
@@ -48,6 +48,10 @@ const ACTIONS: Record<string, Def> = {
   'v2.schedule.update': ['info', 'admin', 'Đổi lịch giờ làm việc'],
   'v2.header.restore': ['info', 'admin', 'Quản trị khôi phục header khoá'],
   'v2.record.restore': ['info', 'admin', 'Quản trị khôi phục bản ghi'],
+  'v2.web.block': ['high', 'abuse', 'Agent đã KHOÁ một địa chỉ đang tấn công web'],
+  'v2.web.attack.high': ['high', 'abuse', 'Phát hiện tấn công web nguy hiểm'],
+  'v2.web.attack': ['warn', 'abuse', 'Phát hiện yêu cầu nghi tấn công web'],
+  'web-guard.unblock': ['info', 'admin', 'Quản trị mở khoá một địa chỉ'],
 };
 
 const ip = (d: string) => /ip=([0-9a-fA-F:.]+)/.exec(d)?.[1];
@@ -156,7 +160,7 @@ export function AlertsPanel({ s, chainOk, onRefresh }: { s: Summary; chainOk: bo
         {card(s.counts.fail, 'đăng nhập sai', 'Số lần nhập sai mật khẩu / tài khoản không tồn tại (24 giờ)')}
         {card(s.counts.lock, 'tài khoản bị khoá tạm', 'Khoá do sai quá nhiều lần (24 giờ)', true)}
         {card(s.counts.deny, 'lần bị từ chối quyền', 'MFA thiếu/sai, ngoài giờ, ngoài mạng, không đủ thuộc tính… (24 giờ)')}
-        {card(s.counts.abuse, 'dấu hiệu lạm dụng', 'Đọc dồn dập, yêu cầu mật khẩu dồn dập, tín hiệu rủi ro (24 giờ)', true)}
+        {card(s.counts.abuse, 'dấu hiệu lạm dụng', 'Tấn công web, đọc dồn dập, yêu cầu mật khẩu dồn dập, tín hiệu rủi ro (24 giờ)', true)}
         {card(s.counts.tamper, 'dấu hiệu can thiệp', 'Đổi chính sách, lỗi kiểm quyền, khoá lỗi thời (24 giờ)', true)}
       </div>
 
@@ -175,10 +179,10 @@ export function AlertsPanel({ s, chainOk, onRefresh }: { s: Summary; chainOk: bo
       <section>
         <h2>Hệ thống nhận biết tấn công bằng cách nào? Có báo cho bạn không?</h2>
         <ul style={{ margin: '0 0 8px 18px', padding: 0, lineHeight: 1.6 }}>
-          <li><b>Mọi dấu hiệu đều được ghi</b> vào nhật ký có chuỗi băm (sửa/xoá một dòng là chuỗi lệch → màn này báo ĐỎ): đăng nhập sai, khoá tạm, bị từ chối quyền, MFA sai, đọc dồn dập, yêu cầu mật khẩu dồn dập, đổi chính sách của cả lô hồ sơ, thao tác nhạy cảm của quản trị.</li>
-          <li><b>Tự chặn</b>: sai mật khẩu quá nhiều lần thì khoá tạm; Giám sát phải có MFA và nêu lý do; đọc dồn dập bị ghi cảnh báo; máy chủ từ chối chính sách lạ và khoá lỗi thời.</li>
+          <li><b>Mọi dấu hiệu đều được ghi</b> vào nhật ký có chuỗi băm (sửa/xoá một dòng là chuỗi lệch → màn này báo ĐỎ): đăng nhập sai, khoá tạm, bị từ chối quyền, MFA sai, đọc dồn dập, yêu cầu mật khẩu dồn dập, đổi chính sách của cả lô hồ sơ, tấn công web (chèn SQL, XSS, dò tệp…), thao tác nhạy cảm của quản trị.</li>
+          <li><b>Tự chặn</b>: agent web chặn yêu cầu tấn công và khoá địa chỉ nguồn (tab <b>Bảo vệ web</b>); sai mật khẩu quá nhiều lần thì khoá tạm; Giám sát phải có MFA và nêu lý do; đọc dồn dập bị ghi cảnh báo; máy chủ từ chối chính sách lạ và khoá lỗi thời.</li>
           <li><b>Báo cho bạn</b>: bằng dải trạng thái đỏ/vàng/xanh ở đầu trang này (tự cập nhật mỗi 20 giây) và <b>thông báo của trình duyệt</b> khi có cảnh báo mức CAO mới.</li>
-          <li><b>Chưa có</b>: email/SMS/Zalo tự động khi không ai mở trang này. Muốn thế, đưa tệp <code>siem.jsonl</code> của máy chủ vào hệ thống giám sát (SIEM) hoặc bổ sung kênh gửi tin.</li>
+          <li><b>Khi không ai mở trang này</b>: sự cố tấn công web được máy chủ tự báo qua cửa sổ trên máy chủ, và Telegram (tới điện thoại) hoặc webhook nếu đã cấu hình — xem tab <b>Bảo vệ web</b>. <b>Chưa có</b> email/SMS.</li>
         </ul>
         {perm === 'default' && <button type="button" onClick={() => void Notification.requestPermission().then((p) => setPerm(p))}>🔔 Bật thông báo trình duyệt cho cảnh báo mức CAO</button>}
         {perm === 'granted' && <p className="okbar" style={{ margin: 0 }}>🔔 Thông báo trình duyệt đã bật trên máy này.</p>}

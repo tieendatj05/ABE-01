@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { describe, expect, it } from 'vitest';
+import { createWebGuard } from '../network/web-guard.js';
 import { makeStaticHandler } from './static-server.js';
 import { WEB_CSP } from './web-headers.js';
 
@@ -58,6 +59,17 @@ describe('phục vụ app web: HTTPS + tiêu đề bảo mật', () => {
   it('không đi ra ngoài thư mục gốc (../) và thư mục/tệp không có → 404', async () => {
     expect((await call(http, '127.0.0.1', '/../package.json')).status).toBe(404);
     expect((await call(http, '127.0.0.1', '/khong-co.js')).status).toBe(404);
+  });
+  it('địa chỉ dị dạng → 400, KHÔNG ném lỗi làm sập tiến trình máy chủ', async () => {
+    for (const url of ['/%', '/%c0%ae', '//[']) expect((await call(http, '127.0.0.1', url)).status, url).toBe(400);
+  });
+  it('có agent chống tấn công: dò tìm tệp nhạy cảm bị 403 và máy đó bị khoá, máy khác không ảnh hưởng', async () => {
+    const guarded = makeStaticHandler(dir, { guard: createWebGuard() }, true);
+    expect((await call(guarded, '192.168.1.60', '/.env')).status).toBe(403);
+    const sau = await call(guarded, '192.168.1.60', '/');
+    expect(sau.status).toBe(403);
+    expect(sau.body).toContain('IP_BLOCKED');
+    expect((await call(guarded, '192.168.1.61', '/')).status).toBe(200);
   });
   it('các thư mục tĩnh KHÔNG cấu hình TLS (trang đối chiếu, app tra cứu) vẫn phục vụ HTTP cho máy khác như cũ', async () => {
     const plain = makeStaticHandler(dir, {}, false);

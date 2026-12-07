@@ -33,6 +33,8 @@
     "desktop:pack:user": "node app/desktop/build.mjs user && node app/desktop/pack.mjs user",
     "launcher:shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File launcher/make-shortcut.ps1",
     "admin:package": "tsx security/src/deploy/admin-package.ts",
+    "canhbao:cauhinh": "tsx security/src/deploy/cau-hinh-canh-bao.ts",
+    "thu:tancong": "tsx security/src/deploy/thu-tan-cong-web.ts",
     "demo:tancong": "tsx security/src/deploy/demo-tan-cong.ts",
     "demo:san-sang": "tsx app/test-ui/demo-kiem-tra-san-sang.ts",
     "demo:abe": "tsx app/test-ui/demo-chung-minh-abe.ts",

@@ -109,7 +109,7 @@ export async function startResearchStack(o: StackOptions = {}): Promise<Research
       MEDABE_PK_JSON: readFileSync(join(dataDir, 'dealer', 'pk.json'), 'utf8'),
       MEDABE_NODES: ORGS.map((g) => `${g}=${nodeUrls[g]}`).join(','),
       MEDABE_ADMIN_TOKEN: o.persist?.adminToken ?? randomBytes(16).toString('hex'), MEDABE_SERVICE_TOKEN: serviceToken, MEDABE_SIEM_TOKEN: o.persist?.siemToken ?? randomBytes(16).toString('hex'),
-      MEDABE_SIEM_FILE: join(dataDir, 'siem.jsonl'), MEDABE_AGENT_ENABLED: 'false',
+      MEDABE_SIEM_FILE: join(dataDir, 'siem.jsonl'), MEDABE_AGENT_ENABLED: 'false', MEDABE_ALERT_LOG: join(dataDir, 'canh-bao.log'),
       MEDABE_RESEARCH_ENABLED: 'true', MEDABE_RESEARCH_LEGACY_BRIDGE: o.legacyBridge ? 'true' : 'false', MEDABE_RESEARCH_EVIDENCE: o.evidence === false ? 'false' : 'true',
       MEDABE_RESEARCH_PBKDF2_ITERATIONS: String(o.passwordIterations ?? 600_000), MEDABE_RESEARCH_LOGIN_RATE: '100000',
       MEDABE_BASELINE_KEK: kek,
