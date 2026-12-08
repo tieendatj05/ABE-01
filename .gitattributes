@@ -1,0 +1,2 @@
+# Bản build giao diện: trình duyệt kiểm mã băm (SRI) từng tệp nên phải giữ nguyên byte, không đổi LF/CRLF khi tải về.
+app/*/dist/** -text
