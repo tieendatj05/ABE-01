@@ -128,7 +128,7 @@ if (accounts) {
   const link = springLink(fetch, base, SERVICE, ADMIN);
   const mode = process.env.MEDABE_GUARD_MODE;
   const guard = createWebGuard({ mode: mode === 'monitor' || mode === 'off' ? mode : 'block', allow: (process.env.MEDABE_GUARD_ALLOW ?? '').split(',').map((x) => x.trim()).filter(Boolean), report: link.report });
-  setInterval(() => void guard.syncUnblocks(link.activeBans).catch(() => undefined), 10_000).unref();
+  setInterval(() => void guard.sync(link.state).catch(() => undefined), 10_000).unref();
   startPublicGateway({ port: gwPort, springPort, nodePorts, guard });
   const svc = { 'x-service-token': SERVICE, 'content-type': 'application/json' };
   const report = (url: string) => fetch(`${base}/api/v2/internal/remote/url`, { method: 'POST', headers: svc, body: JSON.stringify({ url }) }).catch(() => undefined);

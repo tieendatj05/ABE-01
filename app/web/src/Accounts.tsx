@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertsPanel, StatusPill, classify, summarize, useNewHighAlert, type AuditRow } from './Alerts.js';
 import { HeaderRestore } from './HeaderRestore.js';
+import { Agents } from './Agents.js';
 import { WebGuard } from './WebGuard.js';
 import { session } from './session.js';
 import { log, run } from './ui.js';
@@ -22,8 +23,8 @@ const khoaLabel = (csv: string | null) => csv ? csv.split(',').map((k) => KHOAS.
 function KhoaPick({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   return <span className="khoapick">{KHOAS.map(([k, l]) => <label key={k} style={{ flex: 'none', marginRight: 10 }}><input type="checkbox" style={{ minWidth: 0 }} checked={value.includes(k)} onChange={(e) => onChange(e.target.checked ? [...value, k] : value.filter((x) => x !== k))} /> {l}</label>)}</span>;
 }
-type Tab = 'acc' | 'alerts' | 'guard' | 'dev' | 'epoch' | 'time' | 'remote' | 'log';
-const TABS: [Tab, string][] = [['acc', 'Tài khoản'], ['alerts', 'Cảnh báo'], ['guard', 'Bảo vệ web'], ['dev', 'Máy (thiết bị)'], ['epoch', 'Quyền ABE'], ['time', 'Giờ làm việc'], ['remote', 'Truy cập từ xa'], ['log', 'Nhật ký']];
+type Tab = 'acc' | 'alerts' | 'agents' | 'guard' | 'dev' | 'epoch' | 'time' | 'remote' | 'log';
+const TABS: [Tab, string][] = [['acc', 'Tài khoản'], ['alerts', 'Cảnh báo'], ['agents', 'Agent'], ['guard', 'Bảo vệ web'], ['dev', 'Máy (thiết bị)'], ['epoch', 'Quyền ABE'], ['time', 'Giờ làm việc'], ['remote', 'Truy cập từ xa'], ['log', 'Nhật ký']];
 const DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const DAY_LABEL: Record<string, string> = { MON: 'Thứ 2', TUE: 'Thứ 3', WED: 'Thứ 4', THU: 'Thứ 5', FRI: 'Thứ 6', SAT: 'Thứ 7', SUN: 'Chủ nhật' };
 const fmt = (iso: string) => new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
@@ -51,6 +52,11 @@ export function Accounts() {
     const a = await c.api<{ chain: { ok: boolean }; records: AuditRow[] }>('GET', '/api/v2/admin/audit?limit=1000');
     setAuditAll(a.records); setChain(a.chain.ok); setAuditReady(true); setNow(Date.now());
   }, [c]);
+  const [waiting, setWaiting] = useState(0);             // số đề xuất của agent đang chờ duyệt
+  const loadWaiting = useCallback(async () => {
+    const a = await c.api<{ proposals: { status: string }[] }>('GET', '/api/v2/admin/agents').catch(() => null);
+    if (a) setWaiting(a.proposals.filter((p) => p.status === 'CHO_DUYET').length);
+  }, [c]);
   const refresh = useCallback(async () => {
     setUsers(await c.api<User[]>('GET', '/api/v2/admin/users'));
     setSched(await c.api('GET', '/api/v2/admin/schedule'));
@@ -60,12 +66,13 @@ export function Accounts() {
     setDevs(await c.api<Dev[]>('GET', '/api/v2/admin/devices'));
     setAdminMfa((await c.mfaStatus()).required);
     setEpoch(await c.epochs());
-  }, [c, loadAudit]);
+    await loadWaiting();
+  }, [c, loadAudit, loadWaiting]);
   // Cảnh báo bảo mật: đọc lại nhật ký mỗi 20 giây (kể cả khi đang ở tab khác) để dải trạng thái và thông báo luôn mới.
   useEffect(() => {
-    const t = setInterval(() => { void loadAudit().catch(() => undefined); }, 20_000);
+    const t = setInterval(() => { void loadAudit().catch(() => undefined); void loadWaiting(); }, 20_000);
     return () => clearInterval(t);
-  }, [loadAudit]);
+  }, [loadAudit, loadWaiting]);
   // Có người vừa bấm "Quên mật khẩu": cập nhật danh sách sau vài giây, không bắt quản trị tải lại trang.
   useEffect(() => {
     const t = setInterval(() => { void c.api<PwReq[]>('GET', '/api/v2/admin/password-requests').then(setReqs).catch(() => undefined); }, 8000);
@@ -143,7 +150,7 @@ Xoá bí mật xác thực hai lớp, đăng xuất mọi phiên. Tài khoản s
       </header>
       {fresh && <p className="adm-fresh" role="alert">🔴 <b>Cảnh báo mới:</b> {fresh.title} ({fresh.who}, {fmt(fresh.ts)}) <button type="button" className="mini2" onClick={() => { setTab('alerts'); clearFresh(); }}>Xem</button> <button type="button" className="mini2" onClick={clearFresh}>Bỏ qua</button></p>}
       <nav className="adm-tabs" role="tablist" aria-label="Mục quản trị">
-        {TABS.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}{k === 'alerts' && badge > 0 ? <span className={`adm-badge adm-${sum.level}`}>{badge}</span> : null}{k === 'acc' && reqs.length > 0 ? <span className="adm-badge adm-warn">{reqs.length}</span> : null}</button>)}
+        {TABS.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}{k === 'alerts' && badge > 0 ? <span className={`adm-badge adm-${sum.level}`}>{badge}</span> : null}{k === 'agents' && waiting > 0 ? <span className="adm-badge adm-warn">{waiting}</span> : null}{k === 'acc' && reqs.length > 0 ? <span className="adm-badge adm-warn">{reqs.length}</span> : null}</button>)}
       </nav>
 
       {tab === 'acc' && <>
@@ -197,6 +204,8 @@ Xoá bí mật xác thực hai lớp, đăng xuất mọi phiên. Tài khoản s
       </>}
 
       {tab === 'alerts' && <AlertsPanel s={sum} chainOk={chain} onRefresh={() => void run('Cập nhật cảnh báo', loadAudit)} />}
+
+      {tab === 'agents' && <Agents names={names} onChanged={() => void loadWaiting()} />}
 
       {tab === 'guard' && <WebGuard />}
 

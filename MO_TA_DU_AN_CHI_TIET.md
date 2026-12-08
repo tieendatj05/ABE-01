@@ -351,9 +351,22 @@ Câu hỏi: *"Làm sao biết hệ thống đang bị tấn công, có cảnh b�
 
 Tab **Bảo vệ web** cho quản trị xem và mở khoá. Công cụ: `npm run canhbao:cauhinh`, `npm run thu:tancong`. Kiểm thử: `WebGuardTest.java`, `web-guard.test.ts`, `web-guard.e2e.test.ts` (Spring thật), `public-gateway.test.ts`, và một lần chạy máy chủ nghiên cứu thật ở cổng phụ với Telegram giả.
 
-**Giới hạn:** agent theo luật nên không bắt được mọi tấn công; không đọc thân yêu cầu; không chống DoS tầng mạng; người chung IP có thể bị khoá chung; chưa gửi Telegram thật và chưa thử từ máy thứ hai thật. **Chưa có** email/SMS. Báo khẩn ra ngoài hiện gắn với sự kiện mức CRITICAL; các cảnh báo tính từ nhật ký (như khoá tài khoản) vẫn chỉ hiện trong màn quản trị.
+**Giới hạn:** agent theo luật nên không bắt được mọi tấn công; chỉ xét các ô chữ tự do trong thân JSON (tối đa 64 KB, không xét ảnh/bản mã); không chống DoS tầng mạng; người chung IP có thể bị khoá chung; chưa gửi Telegram thật và chưa thử từ máy thứ hai thật. **Chưa có** email/SMS. Báo khẩn ra ngoài hiện gắn với sự kiện mức CRITICAL; các cảnh báo tính từ nhật ký (như khoá tài khoản) vẫn chỉ hiện trong màn quản trị.
 
-Ở máy chủ còn có **agent bảo vệ** `SecurityAgentService` (bật mặc định): dựa trên **luật**, tự khoá thiết bị khi giải mã thất bại liên tiếp, bị từ chối quyền nhiều lần, đăng ký nhiều thiết bị cùng phần cứng, hoặc lạm dụng phá-vỡ-kính; và `NetSensorService` phát hiện dấu hiệu ARP spoofing bằng cách so IP↔MAC với mốc đã duyệt. Hai thành phần này đến từ giai đoạn chế độ thiết bị; mình chưa kiểm riêng mức độ chúng tham gia trong chế độ tài khoản.
+**Hệ nhiều agent (thêm 08/12/2026).** Gói `com.medabe.storage.agent`. Mọi thao tác của agent đi qua một cửa kiểm soát (`AgentGovernor`): kiểm quyền → trạng thái tắt/dừng khẩn cấp → giới hạn số lượt → ghi nhật ký.
+
+| Agent | Tác vụ | Quyền | Ai phê duyệt | Giới hạn và điều kiện dừng |
+|---|---|---|---|---|
+| Điều phối | Gom dấu hiệu thành sự cố, báo khẩn, đề xuất | Đọc sự kiện/nhật ký, ghi sự cố, cảnh báo, đề xuất | Không đổi gì | 60 sự cố, 20 đề xuất/giờ |
+| Canh gác web | Chặn tấn công web | Từ chối yêu cầu, khoá IP ≤ 24 giờ | Tự động; quản trị mở được | Ngừng khoá thêm khi quá 50 IP/10 phút |
+| Bảo vệ thiết bị (`SecurityAgentService`) | Chặn thiết bị bất thường | Khoá thiết bị, tắt đăng ký tự do | Tự động; quản trị mở lại | 20 lượt khoá/giờ |
+| Giám sát toàn vẹn khoá | Lần ra người vừa bọc lại khoá khi có người không giải mã được | Đọc lịch sử bọc lại, đề xuất (không đọc được bệnh án) | Không tự sửa | Đề xuất hạn chế tài khoản chỉ khi ≥ 2 người cùng báo |
+| Phân tích | Giải thích sự cố, gợi ý một hành động trong danh sách | Gửi dữ liệu đã che cho AI (nếu bật), đề xuất | Chỉ gợi ý | 20 lượt/giờ, 100/ngày, 200 000 token/ngày; 3 lỗi liên tiếp nghỉ 15 phút |
+| Ứng phó | Thực thi việc đã duyệt | 5 việc: khoá IP 7 ngày, hạn chế tài khoản, khôi phục khoá header/bản ghi, tắt truy cập từ xa | Quản trị duyệt từng việc, kèm lý do | 10 việc/giờ; đề xuất hết hạn sau 24 giờ; đối tượng đã đổi thì từ chối |
+
+Không agent nào được đọc/giải mã bệnh án, đổi chính sách ABE, cấp khoá, xoá dữ liệu, tạo tài khoản hay chạy lệnh hệ điều hành. Đối tượng của mỗi đề xuất do mã ấn định, mô hình AI không chọn được. Màn **Quản trị → Agent** để duyệt, bật/tắt, dừng khẩn cấp, xem nhật ký và tải bản khai báo agent (sinh từ giới hạn đang chạy và số đo trong CSDL); dòng lệnh: `npm run agent:baocao | agent:dung | agent:chay`. Kiểm thử: `AgentSystemTest.java` (13 test), `abe-pha-hoai-header.e2e.test.ts` (W4b), và một lần chạy máy chủ thật ở cổng phụ để duyệt đề xuất trên giao diện. **Chưa** chạy với mô hình AI thật.
+
+Ở máy chủ còn có **agent bảo vệ** `SecurityAgentService` (bật mặc định): dựa trên **luật**, tự khoá thiết bị khi giải mã thất bại liên tiếp, bị từ chối quyền nhiều lần, đăng ký nhiều thiết bị cùng phần cứng, hoặc lạm dụng phá-vỡ-kính; và `NetSensorService` phát hiện dấu hiệu ARP spoofing bằng cách so IP↔MAC với mốc đã duyệt. Hai thành phần này đến từ giai đoạn chế độ thiết bị; mình chưa kiểm riêng mức độ chúng tham gia trong chế độ tài khoản. Từ 08/12/2026 `SecurityAgentService` phải xin phép cửa kiểm soát trước khi khoá.
 
 ---
 
@@ -365,8 +378,10 @@ Tab **Bảo vệ web** cho quản trị xem và mở khoá. Công cụ: `npm run
 | Gợi ý vùng X-quang/CT/MRI | Không | Bộ luật cố định cho nguồn đã biết |
 | Cảnh báo tấn công (màn quản trị) | Không | Quy tắc đếm ngưỡng trên nhật ký |
 | Agent chống tấn công web (`WebGuardService`) | Không | Luật mẫu + ngưỡng hành vi, chạy trong máy chủ, không gọi mạng để phân tích |
+| Các agent điều phối, giám sát toàn vẹn khoá, ứng phó | Không | Chương trình theo luật; việc đáng kể phải có người duyệt |
+| Agent phân tích (`AnalystAgent`) | Có thể (mô hình ngôn ngữ), **tắt mặc định** | Bật AI thì mô hình viết phần giải thích và chọn một hành động trong danh sách cho phép; chưa bật thì dùng luật viết sẵn. Mọi lượt gọi lưu câu lệnh, câu trả lời, số token |
 | `SecurityAgentService`, `NetSensorService` | Không | Mã ghi rõ "không gọi mô hình ngôn ngữ nào / không gọi AI" |
-| `AiAnalysisService` + `GeminiClient` | Có, **nhưng tắt** | Gọi Google Gemini để giải thích cảnh báo bằng tiếng Việt. Chỉ bật khi đặt `MEDABE_AI_ENABLED=true` và có `GEMINI_API_KEY`. Chỉ gửi **sự kiện bảo mật đã che bí mật** (không gửi hồ sơ, tên, CCCD, nội dung khám). Có giới hạn 40 lần/giờ, timeout, cache, backoff khi hết quota; hệ thống chạy bình thường nếu AI lỗi. Giao diện gọi nó (`Monitor.tsx`) hiện **không được import ở đâu** trong app. |
+| `AiAnalysisService` + `GeminiClient` | Có, **nhưng tắt** | Gọi Google Gemini để giải thích cảnh báo bằng tiếng Việt. Chỉ bật khi đặt `MEDABE_AI_ENABLED=true` và có `GEMINI_API_KEY`. Chỉ gửi **sự kiện bảo mật đã che bí mật** (không gửi hồ sơ, tên, CCCD, nội dung khám). Đi qua cửa AI chung của hệ agent (20 lượt/giờ, 100/ngày, 200 000 token/ngày), có timeout, cache, backoff khi hết quota; khoá API gửi trong tiêu đề, không nằm trong URL; hệ thống chạy bình thường nếu AI lỗi. Giao diện gọi nó (`Monitor.tsx`) hiện **không được import ở đâu** trong app. |
 
 Đáng nói với thầy: AI **không nằm trong phần bảo mật cốt lõi**; phần bảo mật dùng luật và mật mã vì cần chạy chắc chắn, giải thích được, không phụ thuộc Internet.
 
@@ -408,7 +423,7 @@ Trạng thái kiểm lại lần cuối: **K1, K4, K5, K7, K8 đã chạy lại*
 
 ## 11. Kiểm thử và thực nghiệm
 
-**Bộ kiểm thử:** 33 tệp test TypeScript (`security/src/**`, `app/web/src`) và 15 tệp test Java (`security/storage/src/test`). Mỗi test e2e tự dựng **máy chủ tạm** (Spring HTTPS + 3 nút, cổng ngẫu nhiên, dữ liệu tạm) nên không đụng `data-research/`. Nên chạy **từng tệp**.
+**Bộ kiểm thử:** 33 tệp test TypeScript (`security/src/**`, `app/web/src`) và 16 tệp test Java (`security/storage/src/test`). Mỗi test e2e tự dựng **máy chủ tạm** (Spring HTTPS + 3 nút, cổng ngẫu nhiên, dữ liệu tạm) nên không đụng `data-research/`. Nên chạy **từng tệp**.
 
 **Thực nghiệm ABE (báo cáo 13/11/2026, mỗi nhận định ghi "đã tái hiện" hay "suy ra"):**
 
@@ -422,7 +437,7 @@ Trạng thái kiểm lại lần cuối: **K1, K4, K5, K7, K8 đã chạy lại*
 | Giám sát + MFA | `giamsat.e2e.test.ts` | Bỏ `Auth:MFA` thì không giải mã dù có `Role:GiamSat` |
 | Khoá ngưỡng | `rw15.test.ts` | Bất kỳ 2/3 nút tạo khoá dùng được; 1 nút không đủ |
 
-**Kết quả đã ghi nhận** (báo cáo 13/11): chạy tuần tự 57/57 và 98/98 test đạt ở các nhóm chính; giao diện quản lý thuộc tính 10/10. Gần đây: `static-server.test.ts` 7/7 (cổng HTTPS, chuyển hướng, CSP/SRI). **Mình chưa chạy lại toàn bộ bộ test khi viết tài liệu này.** Chạy song song cả bộ trên máy yếu có thể làm vài test hết giờ (không phải lỗi chức năng) — dùng `--no-file-parallelism`.
+**Kết quả đã ghi nhận** (báo cáo 13/11): chạy tuần tự 57/57 và 98/98 test đạt ở các nhóm chính; giao diện quản lý thuộc tính 10/10. Gần đây: `static-server.test.ts` 7/7 (cổng HTTPS, chuyển hướng, CSP/SRI). **Ngày 08/12/2026** (sau khi thêm hệ agent): toàn bộ TypeScript chạy tuần tự đạt **272/272** (33/33 tệp), Java đạt **95/95**; `abe-pha-hoai-header` chạy lại sau bản vá cuối đạt 8/8. Chạy song song cả bộ trên máy yếu có thể làm vài test hết giờ (không phải lỗi chức năng) — dùng `--no-file-parallelism`.
 
 ---
 
@@ -437,7 +452,7 @@ Trạng thái kiểm lại lần cuối: **K1, K4, K5, K7, K8 đã chạy lại*
 | W5 | 2/3 nút cấp khoá bị chiếm | Suy ra từ thiết kế | Chưa tấn công thử; cả 3 nút chạy chung máy trong demo (có `tach-nut.ts`, `node-server.ts` để tách) |
 | W6 | Người được đọc chép bản rõ | Cố hữu | Giảm: Giám sát cần MFA + lý do, cảnh báo đọc dồn dập |
 | W7 | Máy chủ thấy siêu dữ liệu | Cố hữu theo thiết kế | — |
-| W8 | Ghi đè header bằng **khoá bọc rác** làm người khác không mở được | Lỗi riêng của app (máy chủ không có DEK để kiểm) | **Giảm thiểu**: lưu 5 phiên bản, truy ra tài khoản, quản trị khôi phục có lý do. **Chưa ngăn được lúc ghi.** Đã có giao diện khôi phục (tab *Quyền ABE* → "Khôi phục header khoá chung": liệt kê header đã từng bị thay, xem ai thay lúc nào, khôi phục kèm lý do; API `GET /api/v2/admin/headers`) |
+| W8 | Ghi đè header bằng **khoá bọc rác** làm người khác không mở được | Lỗi riêng của app (máy chủ không có DEK để kiểm) | **Thu hẹp (08/12/2026)**: chỉ nhận bọc lại khi khoá đang lưu đã lỗi thời (`409 REWRAP_NOT_NEEDED`/`EPOCH_STALE`); luôn giữ khoá gốc + 4 bản gần nhất; agent lần ra người ghi và đề xuất khôi phục chờ quản trị duyệt. **Còn khe**: ngay sau khi epoch đổi, người đầu tiên bọc lại vẫn ghi được khoá rác |
 | W9 | **Nút cấp khoá tin đánh giá của backend** (luồng nghiên cứu): khi đổi vé, nút cấp đúng danh sách thuộc tính backend trả về cho GID đó (`node.ts` → `/v2/partials`, `ResearchKeyController.redeem`) | Suy ra từ thiết kế (đọc mã) | **Giảm thiểu bằng chế độ tùy chọn "nút độc lập" (`strictGrants`, `NODE_STRICT_GRANTS=1`, mặc định TẮT).** Mặc định kẻ chiếm backend vẫn khai được GID/thuộc tính bất kỳ. Khi bật, mỗi nút tự kiểm chữ ký thiết bị đã ghim trên vé, chống dùng lại vé, và chỉ cấp theo sổ riêng do quản trị nút duyệt (`nut-duyet.ts`: danh-sach / duyet / so / thu-hoi). Đã kiểm bằng test đơn vị (`node-strict.test.ts`) và e2e Spring thật (`strict-grants.e2e.test.ts`); chưa thử trên nhiều máy thật, và vẫn cần quản trị nút xác minh người thật bằng kênh ngoài |
 | W10 | Một yêu cầu có địa chỉ dị dạng (`GET /%`, `//[`) làm **sập tiến trình** máy chủ giao diện (kéo theo 3 nút cấp khoá chạy cùng tiến trình) và cổng truy cập từ xa | Lỗi riêng của app (từ chối dịch vụ) | **Đã vá** (bắt lỗi, trả `400`); có test `static-server.test.ts`, `public-gateway.test.ts` |
 
@@ -458,8 +473,10 @@ Trạng thái kiểm lại lần cuối: **K1, K4, K5, K7, K8 đã chạy lại*
 | 7. Nghiên cứu ABE (13/11) | Đối chứng B0/B1, policy động, hạn chế/khôi phục tài khoản, truyền tải HTTP/HTTPS, phá hoại header; vá W1, W2; giảm thiểu W8 |
 | 8. Ảnh chân dung và demo (gần đây) | Nhận diện khuôn mặt chia vùng, mục *Ảnh* trong phiếu khám, dữ liệu Longwell 102 người, kịch bản K1–K8 chạy bằng một lệnh |
 | 9. Quản trị gọn + cảnh báo + W3 | Giao diện quản trị chia tab, đèn trạng thái và thanh cảnh báo, sửa lỗi nhật ký rỗng, HTTPS + SRI + CSP |
+| 10. Agent chống tấn công web (07/12) | Phát hiện, chặn, khoá IP, báo khẩn; vá W10 |
+| 11. Hệ nhiều agent có kiểm soát (08/12) | 6 agent, quyền, phê duyệt, giới hạn, điều kiện dừng, bản khai báo; thu hẹp W8 |
 
-Lịch sử git: commit đầu 25/10/2026; ba commit ngày 14/11/2026 (báo cáo ABE, đưa `app/web/src/data/` lên, ảnh chữ ký minh hoạ). **Các thay đổi sau 14/11 chưa commit/đẩy lên GitHub.**
+Lịch sử git: commit đầu 25/10/2026; ba commit ngày 14/11/2026 (báo cáo ABE, đưa `app/web/src/data/` lên, ảnh chữ ký minh hoạ).
 
 ---
 

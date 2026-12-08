@@ -205,7 +205,7 @@ Mat khau TAM: ${tmp}
   // Ba cổng giao diện không đi qua Spring nên có agent riêng (cùng bộ luật), báo mọi phát hiện về Spring để cảnh báo và khoá luôn ở API.
   const link = springLink(stack.fetch, stack.baseUrl, stack.serviceToken, secrets.adminToken);
   const guard = createWebGuard({ mode: guardMode, allow: csv(guardAllow), report: link.report });
-  const guardSync = setInterval(() => void guard.syncUnblocks(link.activeBans).catch(() => undefined), 10_000);
+  const guardSync = setInterval(() => void guard.sync(link.state).catch(() => undefined), 10_000);
   const ui = serveStatic(resolve('app/research/dist'), UI_PORT, { guard });
   const web = serveStatic(resolve('app/web/dist'), WEB_PORT, { csp: WEB_CSP, tls: gwTls, httpsPort: WEB_HTTPS_PORT, guard });
   const lookup = serveStatic(resolve('app/parent/dist'), LOOKUP_PORT, { guard });

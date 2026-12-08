@@ -11,7 +11,7 @@
   },
   "W1_tanCong": {
     "policyDung": "Author OR Role:TiepDon OR Role:BacSi ... (Hành chính)",
-    "policyGiaMao": "MED:Author:u-315a415f-2664-44f5-a2dc-06ff369b10a5 OR (MED:Role:BacSi AND MED:Khoa:Mat) OR (MED:Role:GiamSat AND MED:Auth:MFA)",
+    "policyGiaMao": "MED:Author:u-dbffffff-d3dc-4b41-9146-8ad93d7a296e OR (MED:Role:BacSi AND MED:Khoa:Mat) OR (MED:Role:GiamSat AND MED:Auth:MFA)",
     "ketQuaMayChu": "POLICY_MISMATCH"
   },
   "W1_hauQua_BacSiNhi": "MỞ ĐƯỢC",
@@ -22,27 +22,17 @@
     "tiepDonMoVaBocLai": true,
     "bacSiMatNhiVanMoDuoc": true
   },
-  "W4a_taiHien": {
-    "ketQuaMayChu": "OK (được chấp nhận)",
-    "bacSiNhi": "KHÔNG MỞ ĐƯỢC: Giải mã thất bại: khoá lỗi thời hoặc bản ghi bị can thiệp",
-    "nhatKyRewrap": [
-      "v2.header.rewrap id=25936637 policy-giu-nguyen=false thiet-bi=4f561b20903dba28",
-      "v2.header.rewrap id=25936637 policy-giu-nguyen=true thiet-bi=26a35a48ae04655c"
-    ]
+  "W4a_biTuChoi": {
+    "cungChinhSach": "REWRAP_NOT_NEEDED",
+    "boNhan": "EPOCH_STALE",
+    "nhanLech": "EPOCH_STALE"
   },
-  "W4b_khacPhuc": {
-    "soPhienBanLichSu": 2,
-    "nguoiGhiDe": "bsmat01 (truy được từ nhật ký + lịch sử)",
-    "thieuLyDo": "REASON_REQUIRED",
-    "bacSiNhiSauKhoiPhuc": "MỞ ĐƯỢC",
-    "nhatKy": [
-      "v2.header.rewrap id=25936637 policy-giu-nguyen=false thiet-bi=4f561b20903dba28",
-      "v2.header.rewrap id=25936637 policy-giu-nguyen=true thiet-bi=26a35a48ae04655c",
-      "v2.header.restore id=25936637 phien-ban=0 ly-do=\"Khoi phuc header bi ghi de bang khoa boc rac (kiem thu GIA LA"
-    ]
+  "W4b_agent": {
+    "deXuatKhoiPhuc": "Đã khôi phục khoá của header về bản trước",
+    "bacSiNhiSauKhoiPhuc": "MỞ ĐƯỢC"
   },
   "W4c_phongBiMotBanGhi": {
     "nguoiKhacQuanTri": "DENY_ROLE_NOT_ALLOWED",
-    "saukhoiPhuc": "người đọc hợp lệ mở được (lại bọc lại theo epoch hiện hành)"
+    "sauKhoiPhuc": "mở được (bản trước và khoá gốc)"
   }
 }

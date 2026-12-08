@@ -153,6 +153,20 @@ public class LegacyBridge {
         }
     }
 
+    /**
+     * Boc lai: MOI thuoc tinh phai mang DUNG nhan epoch hien hanh (viet dung dang chuan). Thieu nhan hoac viet bo dem kieu "00"
+     * thi khong khoa nao mo duoc - tuc la pha du lieu cua nguoi khac.
+     */
+    public void requireCurrentLabels(String pol) {
+        EpochService.Directory dir = epochs.directory();
+        for (String branch : pol.strip().split(" OR ", -1))
+            for (String token : branch.replaceAll("[()]", "").split(" AND ")) {
+                int i = token.indexOf('#');
+                String base = i < 0 ? token : token.substring(0, i);
+                if (!token.equals(base + "#" + dir.tag() + "." + dir.counters().getOrDefault(base, 0))) throw err(HttpStatus.CONFLICT, "EPOCH_STALE");
+            }
+    }
+
     /** Header khoa chung: policy phai la MOT policy chuan cua tai khoan nay (loai/khoa bat ky, tac gia = chinh no, hoac tac gia cua header khi boc lai). */
     public void validateHeaderPolicy(HttpServletRequest req, String pol, String authorUserId) {
         checkEpoch(pol);
@@ -176,6 +190,7 @@ public class LegacyBridge {
      */
     public void validateHeaderRewrap(HttpServletRequest req, String newPol, String oldPol, String authorUserId) {
         validateHeaderPolicy(req, newPol, authorUserId);
+        requireCurrentLabels(newPol);
         String sn = ATTR_VER.matcher(newPol).replaceAll("$1"), so = ATTR_VER.matcher(oldPol == null ? "" : oldPol).replaceAll("$1");
         if (!matchesSomeCanonical(so, authorUserId)) return;                        // header cu: cho phep chuyen sang policy chuan
         List<Set<String>> a = PolicyService.parseDnf(sn), b = PolicyService.parseDnf(so);

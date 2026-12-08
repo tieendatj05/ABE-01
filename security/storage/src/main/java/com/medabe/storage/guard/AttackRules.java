@@ -75,5 +75,20 @@ public final class AttackRules {
         return Optional.empty();
     }
 
+    /** So khop MOT chuoi trong than yeu cau voi cac luat ap dung cho tham so URL (bo luat "nghi ngo" vi van ban tu do de nham). */
+    public Optional<Rule> matchText(String value) {
+        if (value == null || value.length() < 3) return Optional.empty();
+        String v = cut(value);
+        for (Rule r : rules) {
+            if (!r.where().contains("url") || "SQLI_NGHI_NGO".equals(r.id())) continue;
+            for (Pattern p : r.patterns()) {
+                if (!p.matcher(v).find()) continue;
+                boolean exploit = "LOG4SHELL".equals(r.id()) || "SPRING4SHELL".equals(r.id());
+                return Optional.of(new Rule(r.id(), r.name(), exploit, r.where(), r.patterns()));
+            }
+        }
+        return Optional.empty();
+    }
+
     private static String cut(String s) { return s.length() > MAX_SCAN ? s.substring(0, MAX_SCAN) : s; }
 }

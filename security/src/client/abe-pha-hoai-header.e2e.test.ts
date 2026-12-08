@@ -4,6 +4,8 @@
 //      TRƯỚC KHI VÁ (đã chạy, tái hiện được): máy chủ trả OK; bác sĩ Nhi mở hồ sơ báo "Không có header khoá <id>". SAU KHI VÁ (LegacyBridge.validateHeaderRewrap): 403 POLICY_MISMATCH, Nhi vẫn mở được.
 //  W2  header gửi lên mang nhãn epoch cũ bị từ chối EPOCH_STALE.
 //  W3  đường bình thường vẫn chạy: sau khi epoch đổi, người đọc hợp lệ mở lô và header được bọc lại đúng cấu trúc (rewrapped = true).
+//  W4  ghi đè bằng khoá bọc RÁC: TRƯỚC KHI VÁ máy chủ nhận cả khi chính sách không đổi (ghi 6 lần là mất bản gốc). Nay bị từ chối; chỉ còn khe ngay sau khi epoch đổi,
+//      lúc đó agent giám sát toàn vẹn lần ra người ghi và đề xuất khôi phục, quản trị duyệt.
 // Kết quả ghi ra .test-runs/abe-thuc-nghiem/pha-hoai-header.json.
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -21,7 +23,8 @@ const pw = (u: string): string => DEMO_USERS.find((x) => x.username === u)!.pass
 const [A] = fakePatients(1, 4242);
 const CCCD = A.hanhchinh.cccd, NAME = A.hanhchinh.hoTen;
 let S: ResearchStack;
-const login = (u: string) => MedClient.signIn(S.baseUrl, u, pw(u), new MemoryDeviceKeyStore(), { fetch: S.fetch });
+const stores = new Map<string, MemoryDeviceKeyStore>();                     // mỗi tài khoản một thiết bị (máy chủ giới hạn số thiết bị); phiên mới vẫn không có bộ nhớ đệm khoá
+const login = (u: string) => MedClient.signIn(S.baseUrl, u, pw(u), stores.get(u) ?? stores.set(u, new MemoryDeviceKeyStore()).get(u)!, { fetch: S.fetch });
 let qt: MedClient, td: MedClient, mat: MedClient;
 let lamSangId = ''; let hcRow: RecordRow; let headerId = ''; let authorId = ''; let hcDek: Uint8Array;
 const result: Record<string, unknown> = {
@@ -111,59 +114,91 @@ describe.skipIf(!JAR)('W3. Đường bình thường không bị vá làm hỏng
   }, 400_000);
 });
 
-describe.skipIf(!JAR)('W4. Người đọc hợp lệ GHI ĐÈ header bằng khoá bọc RÁC (cùng policy, đúng epoch): máy chủ không có DEK nên KHÔNG kiểm được', () => {
-  let hdr: { id: string; policy: string; abe: unknown; wrapIv: string; wrappedDek: string };
-  it('W4a — tái hiện: máy chủ chấp nhận; bác sĩ Nhi (hợp lệ) không mở được cả lô; hành vi được ghi nhật ký kèm tài khoản thực hiện', async () => {
+describe.skipIf(!JAR)('W4a. Người đọc hợp lệ GHI ĐÈ header bằng khoá bọc RÁC khi chính sách chưa đổi', () => {
+  it('máy chủ TỪ CHỐI: cùng chính sách, bỏ nhãn epoch hoặc viết lệch nhãn đều không ghi được; bác sĩ Nhi vẫn mở được', async () => {
     const m2 = await login('bsmat01'); const row = (await m2.listRecords(CCCD)).find((r) => r.type === 'hanhchinh')!; await m2.openRecord(row);   // đảm bảo header ở epoch hiện hành
-    hdr = (await m2.api<(typeof hdr)[]>('GET', `/api/headers?ids=${headerId}`))[0];
+    const hdr = (await m2.api<{ id: string; policy: string; abe: Record<string, unknown>; wrapIv: string; wrappedDek: string }[]>('GET', `/api/headers?ids=${headerId}`))[0];
     expect(hdr?.id).toBe(headerId);
-    const kq = await errOf(m2.api('PUT', `/api/headers/${headerId}`, { policy: hdr.policy, abe: hdr.abe, wrapIv: hdr.wrapIv, wrappedDek: 'ab'.repeat(48) }));
-    const nhi = await login('bsnhi01');
-    const rowN = (await nhi.listRecords(CCCD)).find((r) => r.type === 'hanhchinh')!;
-    let hauQua = 'MỞ ĐƯỢC';
-    try { hauQua = (await nhi.openRecord(rowN)) ? 'MỞ ĐƯỢC' : 'null'; } catch (e) { hauQua = 'KHÔNG MỞ ĐƯỢC: ' + String((e as Error).message).slice(0, 110); }
-    const audit = (await qt.api<{ records: { action: string; detail: string }[] }>('GET', '/api/v2/admin/audit?limit=300')).records.filter((r) => r.action.includes('header.rewrap') && r.detail.includes(headerId.slice(0, 8)));
-    result.W4a_taiHien = { ketQuaMayChu: kq, bacSiNhi: hauQua, nhatKyRewrap: audit.slice(0, 2).map((r) => `${r.action} ${r.detail}`.slice(0, 120)) };
-    expect(kq).toMatch(/OK/);
-    expect(hauQua).toMatch(/KHÔNG MỞ ĐƯỢC/);
-  }, 300_000);
-});
-
-describe.skipIf(!JAR)('W4b/W4c. Khắc phục: lịch sử + khôi phục bởi quản trị (có lý do, có nhật ký, truy được tài khoản đã ghi đè)', () => {
-  it('W4b — header: quản trị thấy TÀI KHOẢN đã ghi đè; thiếu lý do bị từ chối; khôi phục phiên bản trước → bác sĩ Nhi mở lại được; có nhật ký', async () => {
-    const users = await qt.api<{ userId: string; username: string }[]>('GET', '/api/v2/admin/users');
-    const matId = users.find((u) => u.username === 'bsmat01')!.userId;
-    const hist = await qt.api<{ lichSu: { index: number; thayBoi: string; policy: string }[] }>('GET', `/api/v2/admin/headers/${headerId}/history`);
-    expect(hist.lichSu.length).toBeGreaterThanOrEqual(1);
-    expect(hist.lichSu[0].thayBoi).toBe(matId);                                                    // người đã ghi đè phiên bản hiện tại
-    // Danh sách cho giao diện quản trị (chọn header cần khôi phục): header vừa bị thay phải có mặt; ?tatca=true là tập lớn hơn; người không phải quản trị bị từ chối.
-    const list = await qt.api<{ headers: { id: string; soPhienBanCu: number }[]; tatCa: boolean }>('GET', '/api/v2/admin/headers');
-    expect(list.tatCa).toBe(false);
-    expect(list.headers.some((h) => h.id === headerId && h.soPhienBanCu >= 1)).toBe(true);
-    const listAll = await qt.api<{ headers: { id: string }[]; tatCa: boolean }>('GET', '/api/v2/admin/headers?tatca=true');
-    expect(listAll.tatCa).toBe(true);
-    expect(listAll.headers.length).toBeGreaterThanOrEqual(list.headers.length);
-    expect(await errOf((await login('bsmat01')).api('GET', '/api/v2/admin/headers'))).not.toMatch(/^OK/);
-    const noReason = await errOf(qt.api('POST', `/api/v2/admin/headers/${headerId}/restore`, { index: 0, reason: 'ngan' }));
-    expect(noReason).toMatch(/REASON_REQUIRED|400/);
-    await qt.api('POST', `/api/v2/admin/headers/${headerId}/restore`, { index: 0, reason: 'Khoi phuc header bi ghi de bang khoa boc rac (kiem thu GIA LAP)' });
+    const put = (policy: string) => errOf(m2.api('PUT', `/api/headers/${headerId}`, { policy, abe: { ...hdr.abe, policy }, wrapIv: hdr.wrapIv, wrappedDek: 'ab'.repeat(48) }));
+    const cungChinhSach = await put(hdr.policy);
+    const boNhan = await put(hdr.policy.replace(/#\d{4}W\d{2}\.\d+/g, ''));
+    const nhanLech = await put(hdr.policy.replace(/(#\d{4}W\d{2}\.)(\d+)/g, '$10$2'));
+    result.W4a_biTuChoi = { cungChinhSach, boNhan, nhanLech };
+    expect(cungChinhSach).toMatch(/REWRAP_NOT_NEEDED|409/);
+    expect(boNhan).toMatch(/EPOCH_STALE|409/);
+    expect(nhanLech).toMatch(/EPOCH_STALE|409/);
     const nhi = await login('bsnhi01');
     const rowN = (await nhi.listRecords(CCCD)).find((r) => r.type === 'hanhchinh')!;
     expect(((await nhi.openRecord(rowN))?.data as { hoTen?: string }).hoTen).toBe(NAME);
-    const audit = (await qt.api<{ records: { actor: string; action: string; detail: string }[] }>('GET', '/api/v2/admin/audit?limit=500')).records;
-    const rewraps = audit.filter((r) => r.action === 'v2.header.rewrap' && r.detail.includes(headerId.slice(0, 8)));
-    expect(rewraps.some((r) => r.actor === matId)).toBe(true);
-    expect(audit.some((r) => r.action === 'v2.header.restore' && r.detail.includes('ly-do='))).toBe(true);
-    result.W4b_khacPhuc = { soPhienBanLichSu: hist.lichSu.length, nguoiGhiDe: 'bsmat01 (truy được từ nhật ký + lịch sử)', thieuLyDo: noReason, bacSiNhiSauKhoiPhuc: 'MỞ ĐƯỢC', nhatKy: audit.filter((r) => /header\.(rewrap|restore)/.test(r.action)).slice(-3).map((r) => `${r.action} ${r.detail}`.slice(0, 110)) };
   }, 300_000);
+});
 
-  it('W4c — phong bì một bản ghi: hoàn tác lần bọc lại gần nhất; người đọc hợp lệ vẫn mở được; người không phải quản trị không dùng được API', async () => {
-    const before = await errOf(mat.api('POST', `/api/v2/admin/records/${lamSangId}/restore-envelope`, { reason: 'khong phai quan tri' }));
-    expect(before).toMatch(/403|DENY/);
-    await qt.api('POST', `/api/v2/admin/records/${lamSangId}/restore-envelope`, { reason: 'Hoan tac lan boc lai gan nhat cua mot ban ghi (kiem thu GIA LAP)' });
-    const m3 = await login('bsmat01');
-    const row = (await m3.listRecords(CCCD)).find((r) => r.id === lamSangId)!;
-    expect(((await m3.openRecord(row))?.data as { canary?: string }).canary).toBe('LAM-SANG-MAT');
-    result.W4c_phongBiMotBanGhi = { nguoiKhacQuanTri: before, saukhoiPhuc: 'người đọc hợp lệ mở được (lại bọc lại theo epoch hiện hành)' };
+describe.skipIf(!JAR)('W4b. Khe còn lại: ngay sau khi epoch đổi, người đầu tiên bọc lại ghi khoá rác — agent lần ra và chờ quản trị duyệt', () => {
+  interface Proposal { id: number; action: string; target: string; status: string; outcome?: string }
+  interface Incident { kind: string; subject: string; suspect?: string; status: string }
+  interface Board { proposals: Proposal[]; incidents: Incident[] }
+
+  it('bác sĩ Nhi báo lỗi → có sự cố + đề xuất khôi phục; chưa duyệt thì chưa đổi gì; duyệt xong mở lại được; 2 người cùng báo thì đề xuất hạn chế người ghi', async () => {
+    const users = await qt.api<{ userId: string; username: string }[]>('GET', '/api/v2/admin/users');
+    const idOf = (name: string) => users.find((u) => u.username === name)!.userId;
+    await qt.api('POST', `/api/v2/admin/users/${idOf('bsrhm01')}/restrict`, { reason: 'Kiem thu: tang epoch lan hai (GIA LAP)', rotateKeys: true, revokeSessions: true });
+
+    const evil = await login('bsmat01');
+    const m = JSON.parse((await evil.api<{ payload: string }>('GET', '/api/v2/policy')).payload).matrix as PolicyMatrix;
+    const dir = await evil.epochs();
+    const nh = await rewrapKeyHeader({ MED: (await evil.config()).pk }, appPolicyString(m, 'hanhchinh', [], authorId, (a) => versioned(a, dir)), crypto.getRandomValues(new Uint8Array(32)));
+    expect(await errOf(evil.api('PUT', `/api/headers/${headerId}`, nh))).toMatch(/OK/);      // máy chủ không có khoá nên không biết đây là rác
+
+    const mo = async (name: string) => {
+      const c = await login(name);
+      return c.openRecord((await c.listRecords(CCCD)).find((r) => r.type === 'hanhchinh')!);
+    };
+    await expect(mo('bsnhi01')).rejects.toThrow(/Giải mã thất bại/);
+    const board = () => qt.api<Board>('GET', '/api/v2/admin/agents');
+    let b = await board();
+    expect(b.incidents).toContainEqual(expect.objectContaining({ kind: 'PHA_HOAI_KHOA', subject: `header:${headerId}`, suspect: idOf('bsmat01'), status: 'MO' }));
+    const restore = b.proposals.find((p) => p.action === 'KHOI_PHUC_HEADER' && p.target === headerId && p.status === 'CHO_DUYET')!;
+    expect(restore).toBeTruthy();
+    expect(b.proposals.some((p) => p.action === 'HAN_CHE_TAI_KHOAN' && p.target === idOf('bsmat01'))).toBe(false);
+    await expect(mo('tiepdon01')).rejects.toThrow(/Giải mã thất bại/);                       // chưa duyệt: vẫn hỏng
+    b = await board();
+    const restrict = b.proposals.find((p) => p.action === 'HAN_CHE_TAI_KHOAN' && p.target === idOf('bsmat01') && p.status === 'CHO_DUYET')!;
+    expect(restrict).toBeTruthy();
+
+    // Chỉ quản trị mới xem/duyệt được; thiếu lý do bị từ chối.
+    const thuong = await login('bsnhi01');
+    expect(await errOf(thuong.api('GET', '/api/v2/admin/agents'))).not.toMatch(/^OK/);
+    expect(await errOf(thuong.api('POST', `/api/v2/admin/agents/proposals/${restore.id}/approve`, { note: 'toi tu duyet cho nhanh' }))).not.toMatch(/^OK/);
+    expect(await errOf(thuong.api('POST', '/api/v2/admin/agents/stop', { stopped: true }))).not.toMatch(/^OK/);
+    expect(await errOf(qt.api('POST', `/api/v2/admin/agents/proposals/${restore.id}/approve`, { note: 'ok' }))).toMatch(/REASON_REQUIRED|400/);
+
+    const hist = await qt.api<{ lichSu: { thayBoi: string }[] }>('GET', `/api/v2/admin/headers/${headerId}/history`);
+    expect(hist.lichSu[0].thayBoi).toBe(idOf('bsmat01'));
+    const done = await qt.api<Proposal>('POST', `/api/v2/admin/agents/proposals/${restore.id}/approve`, { note: 'Da goi xac nhan voi hai nguoi bao loi' });
+    expect(done.status).toBe('DA_THUC_HIEN');
+    expect(((await mo('bsnhi01'))?.data as { hoTen?: string }).hoTen).toBe(NAME);
+    expect((await board()).incidents.find((i) => i.subject === `header:${headerId}`)!.status).toBe('DONG');
+    await qt.api('POST', `/api/v2/admin/agents/proposals/${restrict.id}/reject`, { note: 'Kiem thu: khong han che that' });
+
+    const audit = (await qt.api<{ chain: { ok: boolean }; records: { actor: string; action: string; detail: string }[] }>('GET', '/api/v2/admin/audit?limit=500'));
+    expect(audit.chain.ok).toBe(true);
+    for (const action of ['v2.agent.approve', 'v2.agent.reject', 'v2.header.restore']) expect(audit.records.some((r) => r.action === action), action).toBe(true);
+    const report = (await qt.api<{ markdown: string }>('GET', '/api/v2/admin/agents/report')).markdown;
+    expect(report).toContain('Agent ứng phó');
+    result.W4b_agent = { deXuatKhoiPhuc: done.outcome, bacSiNhiSauKhoiPhuc: 'MỞ ĐƯỢC' };
+  }, 400_000);
+});
+
+describe.skipIf(!JAR)('W4c. Phong bì một bản ghi: quản trị khôi phục bản trước hoặc khoá GỐC', () => {
+  it('người đọc hợp lệ vẫn mở được; người không phải quản trị không dùng được API', async () => {
+    const m0 = await login('bsmat01');
+    const denied = await errOf(m0.api('POST', `/api/v2/admin/records/${lamSangId}/restore-envelope`, { reason: 'khong phai quan tri' }));
+    expect(denied).toMatch(/403|DENY/);
+    const mo = async () => { const c = await login('bsmat01'); return c.openRecord((await c.listRecords(CCCD)).find((r) => r.id === lamSangId)!); };
+    for (const index of [0, 1]) {
+      await qt.api('POST', `/api/v2/admin/records/${lamSangId}/restore-envelope`, { index, reason: 'Khoi phuc khoa cua mot ban ghi (kiem thu GIA LAP)' });
+      expect(((await mo())?.data as { canary?: string }).canary).toBe('LAM-SANG-MAT');
+    }
+    result.W4c_phongBiMotBanGhi = { nguoiKhacQuanTri: denied, sauKhoiPhuc: 'mở được (bản trước và khoá gốc)' };
   }, 300_000);
 });

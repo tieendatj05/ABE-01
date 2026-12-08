@@ -1,7 +1,6 @@
 package com.medabe.storage.research;
 
 import com.medabe.storage.domain.KeyHeaderEntity;
-import com.medabe.storage.domain.MedicalRecord;
 import com.medabe.storage.domain.Repos;
 import com.medabe.storage.service.AuditService;
 import com.medabe.storage.web.KeyHeaderHistory;
@@ -24,7 +23,7 @@ import tools.jackson.databind.JsonNode;
 /**
  * Khoi phuc header khoa chung / phong bi mot ban ghi sau khi bi ghi de bang khoa boc RAC. May chu khong co DEK nen KHONG phat hien duoc luc ghi:
  * mot nguoi doc hop le co the lam ca lo khong mo duoc voi nguoi doc khac. Quan tri (khong doc duoc benh an) xem LICH SU + TAI KHOAN da ghi de roi khoi phuc
- * mot phien ban truoc. Bat buoc ly do (>= 8 ky tu), ghi nhat ky `v2.header.restore` / `v2.record.restore`. Chi hoan tac duoc nhung gi con trong lich su (toi da 5 phien ban).
+ * mot phien ban truoc. Bat buoc ly do (>= 8 ky tu), ghi nhat ky `v2.header.restore` / `v2.record.restore`. Ban GOC dau tien luon duoc giu; ngoai ra con cac ban gan nhat (toi da 5 phien ban).
  */
 @RestController
 @ConditionalOnProperty(prefix = "medabe.research", name = "enabled", havingValue = "true")
@@ -32,13 +31,13 @@ public class ResearchHeaderAdminController {
     public record RestoreIn(Integer index, String reason) {}
 
     private final Repos.KeyHeaders headers;
-    private final Repos.Records records;
+    private final com.medabe.storage.web.RecordKeyRestore recordRestore;
     private final KeyHeaderHistory history;
     private final PolicyService policy;
     private final AuditService audit;
 
-    public ResearchHeaderAdminController(Repos.KeyHeaders headers, Repos.Records records, KeyHeaderHistory history, PolicyService policy, AuditService audit) {
-        this.headers = headers; this.records = records; this.history = history; this.policy = policy; this.audit = audit;
+    public ResearchHeaderAdminController(Repos.KeyHeaders headers, com.medabe.storage.web.RecordKeyRestore recordRestore, KeyHeaderHistory history, PolicyService policy, AuditService audit) {
+        this.headers = headers; this.recordRestore = recordRestore; this.history = history; this.policy = policy; this.audit = audit;
     }
 
     private IdentityService.Principal require(HttpServletRequest req) {
@@ -113,17 +112,14 @@ public class ResearchHeaderAdminController {
         return Map.of("ok", true, "policy", h.policy);
     }
 
-    /** Hoan tac lan boc lai gan nhat cua MOT ban ghi (phong bi v2): doi envelope <-> prevEnvelope. Khong dung cho ban ghi dung header chung. */
+    /** Khoi phuc khoa boc cua MOT ban ghi (phong bi v2): index 0 = ban ngay truoc (hoan tac duoc), 1 = ban GOC dau tien. Khong dung cho ban ghi dung header chung. */
     @PostMapping("/api/v2/admin/records/{id}/restore-envelope")
     public Map<String, Object> restoreEnvelope(HttpServletRequest req, @PathVariable String id, @RequestBody RestoreIn in) {
         IdentityService.Principal p = require(req);
         String why = reasonOf(in.reason());
-        MedicalRecord r = records.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "khong co ban ghi"));
-        if (r.prevEnvelope == null || r.prevEnvelope.isBlank()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "KHONG_CO_PHIEN_BAN");
-        String cur = r.envelope;
-        r.envelope = r.prevEnvelope; r.prevEnvelope = cur; r.updatedAt = Instant.now();
-        records.save(r);
-        audit.log(p.user().userId, "v2.record.restore", "id=" + shortId(id) + " ly-do=\"" + why + "\"");
+        int index = in.index() == null ? 0 : in.index();
+        recordRestore.restore(id, index);
+        audit.log(p.user().userId, "v2.record.restore", "id=" + shortId(id) + " phien-ban=" + (index == 1 ? "goc" : "truoc") + " ly-do=\"" + why + "\"");
         return Map.of("ok", true);
     }
 }

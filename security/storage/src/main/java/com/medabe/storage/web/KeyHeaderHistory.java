@@ -15,7 +15,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Lich su (toi da {@value #MAX} phien ban gan nhat) cua header khoa chung. May chu KHONG co DEK nen khong the kiem tra khoa boc trong header moi co dung hay khong:
+ * Lich su (toi da {@value #MAX} phien ban: ban GOC dau tien + cac ban gan nhat) cua header khoa chung. May chu KHONG co DEK nen khong the kiem tra khoa boc trong header moi co dung hay khong:
  * mot nguoi doc hop le co the ghi de bang khoa boc rac va lam ca lo khong mo duoc voi nguoi doc khac. Lich su + khoi phuc boi quan tri (co ly do, co nhat ky)
  * la cach khac phuc duoc (khong ngan duoc). Luu trong cot prevJson (khong doi cau truc CSDL); gia tri cu la MOT doi tuong duoc xem nhu mot phan tu.
  */
@@ -34,12 +34,18 @@ public class KeyHeaderHistory {
     }
 
     /** Dua phien ban HIEN TAI vao dau lich su (goi TRUOC khi ghi de). `by` = tai khoan thuc hien viec ghi de. Tra ve chuoi JSON de gan vao prevJson. */
-    public String push(KeyHeaderEntity h, String by) {
-        ArrayNode arr = mapper.createArrayNode();
+    public String push(KeyHeaderEntity h, String by) { return push(h, by, false); }
+
+    private String push(KeyHeaderEntity h, String by, boolean restore) {
         ObjectNode cur = mapper.createObjectNode();
         cur.put("at", Instant.now().toString()); cur.put("by", by == null ? "" : by); cur.set("version", mapper.valueToTree(view(h)));
-        arr.add(cur);
-        for (JsonNode n : list(h)) { if (arr.size() >= MAX) break; arr.add(n); }
+        if (restore) cur.put("restore", true);
+        List<JsonNode> all = new ArrayList<>();
+        all.add(cur);
+        all.addAll(list(h));
+        while (all.size() > MAX) all.remove(all.size() - 2);          // bo ban giua, KHONG bao gio bo ban goc (phan tu cuoi)
+        ArrayNode arr = mapper.createArrayNode();
+        all.forEach(arr::add);
         return mapper.writeValueAsString(arr);
     }
 
@@ -53,6 +59,12 @@ public class KeyHeaderHistory {
         return out;
     }
 
+    /** Ban dang dung la ket qua mot lan KHOI PHUC: ban ngay truoc no la ban HONG, khong duoc de xuat "khoi phuc ve ban truoc" nua. */
+    public boolean currentIsRestored(KeyHeaderEntity h) {
+        List<JsonNode> hist = list(h);
+        return !hist.isEmpty() && hist.get(0).path("restore").asBoolean(false);
+    }
+
     /** Khoi phuc phien ban `index` cua lich su. Phien ban hien tai duoc dua vao lich su nen viec khoi phuc cung hoan tac duoc. */
     public void restore(KeyHeaderEntity h, int index, String by) {
         List<JsonNode> hist = list(h);
@@ -60,7 +72,7 @@ public class KeyHeaderHistory {
         JsonNode v = hist.get(index).path("version");
         if (!v.path("abe").isObject() || !v.path("wrapIv").isString() || !v.path("wrappedDek").isString() || !v.path("policy").isString())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "PHIEN_BAN_HONG");
-        String newHist = push(h, by);
+        String newHist = push(h, by, true);
         h.policy = v.path("policy").asString(); h.abe = mapper.writeValueAsString(v.path("abe"));
         h.wrapIv = v.path("wrapIv").asString(); h.wrappedDek = v.path("wrappedDek").asString();
         h.updatedAt = Instant.now(); h.prevJson = newHist;

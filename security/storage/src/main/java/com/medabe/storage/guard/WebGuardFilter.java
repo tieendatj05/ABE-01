@@ -46,7 +46,17 @@ public class WebGuardFilter extends OncePerRequestFilter {
             deny(res, "REQUEST_BLOCKED", guard.blockedSeconds(ip));
             return;
         }
-        chain.doFilter(req, res);
+        // Than JSON nho: kiem cac truong nguoi dung go (ten, ly do, ghi chu...) roi phat lai nguyen ven.
+        HttpServletRequest forward = req;
+        if (!trusted && RequestBodyText.wanted(req)) {
+            RequestBodyText.Read body = RequestBodyText.read(req);
+            forward = body.request();
+            if (guard.inspectBody(ip, req.getMethod(), req.getRequestURI(), body.fields(), false)) {
+                deny(res, "REQUEST_BLOCKED", guard.blockedSeconds(ip));
+                return;
+            }
+        }
+        chain.doFilter(forward, res);
         guard.observe(ip, req.getRequestURI(), res.getStatus(), trusted);
     }
 

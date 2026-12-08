@@ -93,17 +93,29 @@ describe('phản ứng: chặn, khoá, báo cáo', () => {
     a.guard.check('10.5.5.5', bad);
     await settle();
     a.tick(6000);
-    await expect(a.guard.syncUnblocks(async () => { throw new Error('Spring tắt'); })).rejects.toThrow();
-    await a.guard.syncUnblocks(async () => ['10.5.5.5']);
+    const state = (ips: string[], paused = false) => async () => ({ paused, bans: ips.map((ip) => ({ ip, until: new Date(1e13).toISOString() })) });
+    await expect(a.guard.sync(async () => { throw new Error('Spring tắt'); })).rejects.toThrow();
+    await a.guard.sync(state(['10.5.5.5']));
     expect(a.guard.blockedSeconds('10.5.5.5')).toBeGreaterThan(0);
-    await a.guard.syncUnblocks(async () => []);
+    await a.guard.sync(state([]));
     expect(a.guard.blockedSeconds('10.5.5.5')).toBe(0);
 
     const b = make({ report: async () => false });
     b.guard.check('10.6.6.6', bad);
     await settle();
     b.tick(6000);
-    await b.guard.syncUnblocks(async () => []);
+    await b.guard.sync(state([]));
     expect(b.guard.blockedSeconds('10.6.6.6')).toBeGreaterThan(0);
+
+    // Địa chỉ Spring đang khoá cũng bị khoá ở tầng này; dừng khẩn cấp thì gỡ hết và chỉ ghi nhận.
+    const c = make();
+    await c.guard.sync(state(['10.7.7.7']));
+    expect(c.guard.check('10.7.7.7', ok)?.code).toBe('IP_BLOCKED');
+    await c.guard.sync(state(['10.7.7.7'], true));
+    expect(c.guard.check('10.7.7.7', ok)).toBeNull();
+    expect(c.guard.check('10.8.8.8', bad)).toBeNull();
+    expect(c.guard.blockedSeconds('10.8.8.8')).toBe(0);
+    await c.guard.sync(state([]));
+    expect(c.guard.check('10.8.8.8', bad)?.code).toBe('REQUEST_BLOCKED');
   });
 });

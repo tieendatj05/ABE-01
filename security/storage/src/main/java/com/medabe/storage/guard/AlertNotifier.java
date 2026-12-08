@@ -67,12 +67,13 @@ public class AlertNotifier {
         SecurityEvent e = ev.event();
         if (!"CRITICAL".equals(e.severity)) return;
         // Phat hien va khoa cung mot IP la MOT su co: gop chung de khong bao hai lan.
-        String key = (e.type != null && e.type.startsWith("WEB_") ? "WEB" : e.type) + "|" + (e.subject == null ? "" : e.subject);
+        // Nhieu de xuat don dap cung chi bao mot lan moi dot (phan con lai duoc dem).
+        String key = (e.type != null && e.type.startsWith("WEB_") ? "WEB" : e.type) + "|" + (e.subject == null || "PROPOSAL_PENDING".equals(e.type) ? "" : e.subject);
         String extra = reserve(key);
         if (extra == null) return;
         String title = title(e.type);
         String outside = title + "\n" + (isIp(e.subject) ? "Nguồn: " + e.subject + "\n" : "") + "Lúc: " + TIME.format(e.ts) + extra
-                + "\nXem chi tiết: Quản trị → Bảo vệ web.";
+                + "\nXem chi tiết: Quản trị → " + (e.type != null && e.type.startsWith("WEB_") ? "Bảo vệ web." : "Agent.");
         String local = title + (isIp(e.subject) ? " (" + e.subject + ")" : "") + " — " + e.detail;
         worker.execute(() -> deliver(title, outside, local));
     }
@@ -101,6 +102,11 @@ public class AlertNotifier {
             case "DEVICE_LOCKED", "AGENT_ACCESS_DENIED_BURST", "AGENT_BREAK_GLASS_ABUSE", "AGENT_DUPLICATE_HARDWARE_BURST" -> "🔒 Agent đã khoá thiết bị bất thường";
             case "AGENT_AUDIT_TAMPERED" -> "🚨 Nhật ký quản trị bị sửa/xoá";
             case "NET_MITM_SUSPECT", "NET_ARP_SUSPECT" -> "⚠️ Nghi vấn nghe lén trong mạng (MITM/ARP)";
+            case "PROPOSAL_PENDING" -> "📝 Agent có đề xuất đang CHỜ BẠN DUYỆT";
+            case "INCIDENT_PHA_HOAI_KHOA" -> "🚨 Nghi PHÁ HOẠI khoá bệnh án";
+            case "INCIDENT_DOC_BAT_THUONG" -> "⚠️ Một tài khoản đang đọc hồ sơ nhiều bất thường";
+            case "AGENT_ACTION_SKIPPED" -> "⚠️ Agent phát hiện bất thường nhưng không tự xử lý";
+            case "WEB_GUARD_BREAKER" -> "🚨 Quá nhiều địa chỉ tấn công: agent web ngừng khoá thêm";
             case "BREAK_GLASS" -> "⚠️ Phá-vỡ-kính cấp cứu vừa được kích hoạt";
             default -> "⚠️ Cảnh báo an ninh: " + type;
         };

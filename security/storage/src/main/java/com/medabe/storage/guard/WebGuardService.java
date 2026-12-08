@@ -27,7 +27,8 @@ import org.springframework.stereotype.Service;
  *  - Bao ve: tu choi yeu cau; khoa IP tam thoi, tang dan khi tai pham (15 phut -> 60 phut -> 24 gio).
  *  - Moi phat hien thanh su kien an ninh (WEB_ATTACK / WEB_IP_BLOCKED); AlertNotifier bao khan cho nguoi van hanh.
  * Khong khoa loopback (tru khi bat banLoopback), danh sach cho phep, va thanh phan noi bo co token hop le: tranh tu lam sap he thong.
- * Du lieu khoa nam trong bo nho (khoi dong lai la het) — co y de mot lan khoa nham khong keo dai.
+ * Lenh khoa duoc luu xuong CSDL (khoi dong lai khong lam ke tan cong duoc tha). Cau dao: khoa qua nhieu IP trong 10 phut thi ngung khoa them
+ * (tranh tu khoa ca don vi khi nhan nham hoac bi gia mao hang loat). Dung khan cap / tat agent: chi ghi nhan va go moi lenh khoa.
  */
 @Service
 public class WebGuardService {
@@ -50,6 +51,11 @@ public class WebGuardService {
     private final Deque<Seen> recent = new ArrayDeque<>();
     private final Map<String, AtomicLong> byRule = new ConcurrentHashMap<>();
     private final AtomicLong blockedRequests = new AtomicLong();
+    private volatile boolean paused;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.medabe.storage.domain.AgentRepos.Bans store;
+    @org.springframework.beans.factory.annotation.Value("${medabe.guard.max-bans-per-10min:50}")
+    private int maxBansPer10Min = 50;
 
     public WebGuardService(GuardProps props, EventService events, Clock clock) {
         this.props = props; this.events = events; this.clock = clock;
@@ -58,7 +64,61 @@ public class WebGuardService {
     }
 
     public boolean enabled() { return !props.off(); }
-    public boolean blocking() { return !props.off() && !props.monitorOnly(); }
+    public boolean blocking() { return !props.off() && !props.monitorOnly() && !paused; }
+
+    /** Nap lai lenh khoa con hieu luc (va so lan tai pham) tu CSDL. */
+    @jakarta.annotation.PostConstruct
+    void restoreBans() {
+        if (store == null) return;
+        Instant now = Instant.now(clock);
+        for (var row : store.findAll()) {
+            if (row.untilAt.isBefore(now.minus(Duration.ofDays(7)))) { store.delete(row); continue; }
+            banCount.put(row.ip, row.banTimes);
+            if (row.untilAt.isAfter(now)) bans.put(row.ip, new Ban(row.ip, row.rule, row.sinceAt, row.untilAt, row.banTimes));
+        }
+    }
+
+    private void persist(Ban b) {
+        if (store == null) return;
+        var row = new com.medabe.storage.domain.WebBan();
+        row.ip = b.ip(); row.rule = b.rule(); row.sinceAt = b.since(); row.untilAt = b.until(); row.banTimes = b.times();
+        store.save(row);
+    }
+
+    private void forget(String ip) { if (store != null && store.existsById(ip)) store.deleteById(ip); }
+
+    /** Dung khan cap / tat agent web: chi ghi nhan, va go moi lenh khoa dang co. */
+    @EventListener
+    public void onAgentState(com.medabe.storage.agent.AgentGovernor.AgentStateChanged s) {
+        paused = !s.webGuardActive();
+        if (!paused) return;
+        for (String ip : List.copyOf(bans.keySet())) { bans.remove(ip); forget(ip); }
+        banCount.clear();
+    }
+
+    /** Khoa theo lenh DA DUOC DUYET (thoi han tuy chon). false neu dia chi nay khong duoc phep khoa. */
+    public boolean banFor(String ip, String rule, Duration duration, String actor) {
+        if (!bannable(ip, false)) return false;
+        int times = banCount.merge(ip, 1, Integer::sum);
+        Instant now = Instant.now(clock);
+        Ban b = new Ban(ip, rule, now, now.plus(duration), times);
+        bans.put(ip, b);
+        persist(b);
+        events.record(actor, "WEB_IP_BLOCKED_MANUAL", "INFO", "Khoá " + ip + " trong " + duration.toHours() + " giờ theo lệnh đã duyệt", ip, null);
+        return true;
+    }
+
+    /** Cau dao: qua nhieu IP bi khoa trong 10 phut. */
+    private boolean breakerOpen() {
+        if (hits("global|bans", 600) <= maxBansPer10Min) return false;
+        Long last = lastEvent.get("breaker");
+        long now = clock.millis();
+        if (last == null || now - last > 600_000L) {
+            lastEvent.put("breaker", now);
+            events.record("web-guard", "WEB_GUARD_BREAKER", "CRITICAL", "Đã khoá hơn " + maxBansPer10Min + " địa chỉ trong 10 phút: tạm ngừng khoá thêm, chỉ từ chối yêu cầu độc hại", null, null);
+        }
+        return true;
+    }
 
     static boolean loopback(String ip) {
         String a = ip == null ? "" : ip.replaceFirst("^::ffff:", "");
@@ -101,6 +161,25 @@ public class WebGuardService {
         return false;
     }
 
+    /**
+     * Kiem chu trong THAN yeu cau (chi cac truong nguoi dung go). Muc nghi ngo la VUA (van ban tu do de nham): tu choi, lap lai 3 lan moi khoa;
+     * rieng chuoi khai thac JNDI/Spring thi khoa ngay.
+     */
+    public boolean inspectBody(String ip, String method, String path, Map<String, String> fields, boolean trusted) {
+        if (!enabled()) return false;
+        for (var f : fields.entrySet()) {
+            var hit = rules.matchText(f.getValue());
+            if (hit.isEmpty()) continue;
+            AttackRules.Rule r = hit.get();
+            String request = describe(new AttackRules.Input(method, path, null, null, List.of())) + " (trường " + f.getKey() + ")";
+            remember(ip, r.id(), request, blocking() ? "CHẶN" : "CHỈ GHI");
+            if (bannable(ip, trusted) && blocking() && (r.high() || hits("strike|" + ip, 600) >= 3)) ban(ip, r.id());
+            record(ip, "WEB_ATTACK", r.high() ? "CRITICAL" : "WARN", r.id(), r.name() + " | " + request);
+            return blocking();
+        }
+        return false;
+    }
+
     /** Goi sau khi yeu cau duoc xu ly xong: dem phan hoi that bai de nhan ra do mat khau/quet. */
     public void observe(String ip, String path, int status, boolean trusted) {
         if (!enabled() || !bannable(ip, trusted)) return;
@@ -123,7 +202,7 @@ public class WebGuardService {
     public Ban ban(String ip, String rule) {
         Ban existing = bans.get(ip);
         if (existing != null && existing.until().isAfter(Instant.now(clock))) return existing;
-        if (bans.size() >= MAX_TRACKED) return null;
+        if (!blocking() || bans.size() >= MAX_TRACKED || breakerOpen()) return null;
         Ban b = put(ip, rule);
         long minutes = Duration.between(b.since(), b.until()).toMinutes();
         int times = b.times();
@@ -138,12 +217,14 @@ public class WebGuardService {
         Instant now = Instant.now(clock);
         Ban b = new Ban(ip, rule, now, now.plusSeconds(minutes * 60), times);
         bans.put(ip, b);
+        persist(b);
         return b;
     }
 
     public boolean unblock(String ip, String actor) {
         boolean had = bans.remove(ip) != null;
         banCount.remove(ip);
+        forget(ip);
         windows.keySet().removeIf(k -> k.endsWith("|" + ip));
         if (had) events.record(actor, "WEB_IP_UNBLOCKED", "INFO", "Mở khoá " + ip, ip, null);
         return had;
@@ -196,7 +277,8 @@ public class WebGuardService {
 
     public Map<String, Object> status() {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("mode", props.off() ? "off" : props.monitorOnly() ? "monitor" : "block");
+        m.put("mode", props.off() ? "off" : blocking() ? "block" : "monitor");
+        m.put("paused", paused);
         m.put("blockedRequests", blockedRequests.get());
         List<Map<String, Object>> list = new ArrayList<>();
         for (Ban b : bans.values()) {

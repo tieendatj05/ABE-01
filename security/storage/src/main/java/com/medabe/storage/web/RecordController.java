@@ -270,11 +270,25 @@ public class RecordController {
         DeviceEntity d = auth.device(req);
         validEnvelope(env);
         MedicalRecord r = records.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "khong co ban ghi"));
-        if (bridge != null) { bridge.checkRead(req, r); bridge.checkPolicyString(env.path("abe").path("policy").asString(""), r.type, r.khoa, r.authorUserId); }
+        if (bridge != null) {
+            bridge.checkRead(req, r);
+            bridge.checkPolicyString(env.path("abe").path("policy").asString(""), r.type, r.khoa, r.authorUserId);
+            bridge.requireCurrentLabels(env.path("abe").path("policy").asString(""));
+        }
         JsonNode old = mapper.readTree(r.envelope);
         if (old.path("v").asInt(0) == 3) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ban ghi dung header chung: dung PUT /api/headers/{id}");
         if (!text(old, "iv").equals(text(env, "iv")) || !text(old, "ciphertext").equals(text(env, "ciphertext")))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "chi duoc doi header, khong duoc doi du lieu da ma hoa");
+        String newPolicy = env.path("abe").path("policy").asString("");
+        RewrapRules.requireConsistent(newPolicy, env.path("abe"));
+        RewrapRules.requireStale(old.path("abe").path("policy").asString(""), newPolicy);
+        // Khoa boc DAU TIEN duoc giu mai (iv/ciphertext khong doi nen chi can giu phan khoa): luon khoi phuc duoc du bi ghi de bao nhieu lan.
+        if (r.origKeys == null) {
+            var keys = mapper.createObjectNode();
+            for (String f : new String[] {"abe", "wrapIv", "wrappedDek"}) keys.set(f, old.path(f));
+            r.origKeys = mapper.writeValueAsString(keys);
+        }
+        r.rewrappedBy = bridge == null ? d.deviceId : bridge.userIdOf(req);
         r.prevEnvelope = r.envelope;
         r.envelope = mapper.writeValueAsString(env);
         r.updatedAt = Instant.now();

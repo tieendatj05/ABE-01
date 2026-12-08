@@ -85,6 +85,8 @@ public class HeaderController {
         valid(id, in.policy(), in.abe(), in.wrapIv(), in.wrappedDek());
         KeyHeaderEntity h = headers.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "khong co header"));
         if (bridge != null) { bridge.validateHeaderRewrap(req, in.policy(), h.policy, h.authorUserId); if (!bridge.canReadHeaderPolicy(req, h.policy)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "DENY_ROLE_NOT_ALLOWED"); }
+        RewrapRules.requireConsistent(in.policy(), in.abe());
+        RewrapRules.requireStale(h.policy, in.policy());
         String by = bridge == null ? null : bridge.userIdOf(req);
         String oldPolicy = h.policy;
         h.prevJson = history.push(h, by);
@@ -93,7 +95,7 @@ public class HeaderController {
         headers.save(h);
         audit.log(d.name, "header.rewrap", id);
         // Nhat ky cho quan tri (loc theo "v2."): GHI TAI KHOAN thuc hien, de truy vet khi header bi ghi de bang khoa boc rac.
-        if (bridge != null) audit.log(by == null ? d.name : by, "v2.header.rewrap", "id=" + id.substring(0, 8) + " policy-giu-nguyen=" + java.util.Objects.equals(oldPolicy, in.policy()) + " thiet-bi=" + d.deviceId);
+        if (bridge != null) audit.log(by == null ? d.name : by, "v2.header.rewrap", "id=" + id.substring(0, 8) + " policy-cu-loi-thoi=" + !java.util.Objects.equals(oldPolicy, in.policy()) + " thiet-bi=" + d.deviceId);
         return Map.of("ok", true);
     }
 }

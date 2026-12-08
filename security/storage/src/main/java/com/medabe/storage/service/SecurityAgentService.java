@@ -42,6 +42,16 @@ public class SecurityAgentService {
     private final MedProps props;
     private final Clock clock;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.medabe.storage.agent.AgentGovernor governor;
+
+    /** Xin phep truoc khi khoa. Bi tu choi (tat agent/dung khan/qua gioi han) thi CHI BAO de nguoi van hanh tu xu ly. */
+    private boolean mayAct(com.medabe.storage.agent.Capability c, String target, String gid) {
+        if (governor == null || governor.allow(com.medabe.storage.agent.AgentDef.BAO_VE_THIET_BI, c, target, null, null) != null) return true;
+        events.record("agent", "AGENT_ACTION_SKIPPED", "CRITICAL", "Agent phát hiện bất thường nhưng KHÔNG tự xử lý (đang tắt, dừng khẩn cấp hoặc quá giới hạn): " + target, null, gid);
+        return false;
+    }
+
     public SecurityAgentService(Repos.Events eventRepo, Repos.Devices devices, Repos.Kv kv, EventService events, AuditService audit, MedProps props, Clock clock) {
         this.eventRepo = eventRepo; this.devices = devices; this.kv = kv; this.events = events; this.audit = audit; this.props = props; this.clock = clock;
     }
@@ -71,6 +81,7 @@ public class SecurityAgentService {
     }
 
     private void disableAndAlert(DeviceEntity d, String type, String reason) {
+        if (!mayAct(com.medabe.storage.agent.Capability.KHOA_THIET_BI, "thiết bị " + d.name, d.gid)) return;
         d.disabled = true;
         devices.save(d);
         audit.log("agent", "device.auto-lock", d.name + ": " + reason);
@@ -103,6 +114,7 @@ public class SecurityAgentService {
         if (hw == null || !hw.matches("[0-9a-f]{64}")) return;
         List<DeviceEntity> burst = devices.findByHwHashAndCreatedAtAfter(hw, since(props.agentHwBurstWindowMinutes()));
         if (burst.size() < props.agentHwBurstCount()) return;
+        if (!mayAct(com.medabe.storage.agent.Capability.KHOA_THIET_BI, "nhóm thiết bị cùng phần cứng " + hw.substring(0, 12), null)) return;
         // Giữ lại thiết bị đăng ký SỚM NHẤT trong đợt (nhiều khả năng là thiết bị gốc hợp lệ); khoá các thiết bị đăng ký sau đó.
         DeviceEntity earliest = burst.stream().min((a, b) -> a.createdAt.compareTo(b.createdAt)).orElse(null);
         int locked = 0;
@@ -143,11 +155,15 @@ public class SecurityAgentService {
         String already = kv.findById(key).map(v -> v.v).orElse(null);
         if (String.valueOf(brokenAt).equals(already)) return; // đã cảnh báo cho đúng điểm gãy này rồi
         kv.save(new ConfigKv(key, String.valueOf(brokenAt)));
-        kv.save(new ConfigKv("enrollment.open", "false"));
-        audit.log("agent", "enrollment.auto-close", "chuỗi nhật ký gãy tại #" + brokenAt);
+        boolean closed = mayAct(com.medabe.storage.agent.Capability.TAT_DANG_KY_TU_DO, "đăng ký tự do", null);
+        if (closed) {
+            kv.save(new ConfigKv("enrollment.open", "false"));
+            audit.log("agent", "enrollment.auto-close", "chuỗi nhật ký gãy tại #" + brokenAt);
+        }
         events.record("agent", "AGENT_AUDIT_TAMPERED", "CRITICAL",
                 "Chuỗi băm nhật ký quản trị KHÔNG toàn vẹn (gãy tại #" + brokenAt + ") - hệ thống có thể đã bị can thiệp. "
-                        + "Đã TỰ ĐỘNG tắt đăng ký tự do ở registry để chặn thiết bị lạ tự đăng ký trong lúc chờ kiểm tra thủ công.", null, null);
+                        + (closed ? "Đã TỰ ĐỘNG tắt đăng ký tự do ở registry để chặn thiết bị lạ tự đăng ký trong lúc chờ kiểm tra thủ công."
+                                  : "Agent KHÔNG tự tắt đăng ký tự do (đang tắt, dừng khẩn cấp hoặc quá giới hạn): hãy kiểm tra và tắt thủ công."), null, null);
     }
 
     /** Trạng thái + ngưỡng hiện hành, hiển thị ở màn hình Giám sát an ninh. */

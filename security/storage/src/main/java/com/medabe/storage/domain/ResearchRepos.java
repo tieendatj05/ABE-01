@@ -17,6 +17,7 @@ public final class ResearchRepos {
     public interface Users extends JpaRepository<UserAccount, String> {
         Optional<UserAccount> findByUsername(String username);
         Optional<UserAccount> findByPhone(String phone);
+        Optional<UserAccount> findByGid(String gid);
     }
     public interface Devices extends JpaRepository<UserDevice, String> {
         List<UserDevice> findByUserId(String userId);

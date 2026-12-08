@@ -11,7 +11,6 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -27,11 +26,8 @@ import tools.jackson.databind.ObjectMapper;
  */
 @Service
 public class AiAnalysisService {
-    // Chuoi >= 24 ky tu hex (co the la GID/hash/khoa), hoac token kieu Bearer -> che di truoc khi gui ra ngoai.
-    private static final Pattern SECRETISH = Pattern.compile("(?i)(bearer\\s+\\S+|[0-9a-f]{24,})");
-
     private final MedProps props;
-    private final GeminiClient client;
+    private final com.medabe.storage.agent.AiGate gate;
     private final ObjectMapper mapper;
     private final Clock clock;
 
@@ -39,14 +35,14 @@ public class AiAnalysisService {
     private final Deque<Instant> callTimes = new ArrayDeque<>();                    // de gioi han so lan goi/gio
     private Instant backoffUntil = Instant.EPOCH;                                   // sau khi 429
 
-    public AiAnalysisService(MedProps props, GeminiClient client, ObjectMapper mapper, Clock clock) {
-        this.props = props; this.client = client; this.mapper = mapper; this.clock = clock;
+    public AiAnalysisService(MedProps props, com.medabe.storage.agent.AiGate gate, ObjectMapper mapper, Clock clock) {
+        this.props = props; this.gate = gate; this.mapper = mapper; this.clock = clock;
     }
 
     public boolean configured() { return props.aiEnabled() && props.geminiApiKey() != null && !props.geminiApiKey().isBlank(); }
 
     /** Chi dung trong kiem thu: xoa cache/backoff/dem de cac test doc lap voi nhau. */
-    public synchronized void resetState() { cache.clear(); callTimes.clear(); backoffUntil = Instant.EPOCH; }
+    public synchronized void resetState() { cache.clear(); callTimes.clear(); backoffUntil = Instant.EPOCH; gate.resetState(); }
 
     /** Trang thai de UI hien dung (khong bia "ket qua AI" khi chua goi). */
     public Map<String, Object> status() {
@@ -58,21 +54,19 @@ public class AiAnalysisService {
         return m;
     }
 
-    private static String redact(String s) {
-        if (s == null) return "";
-        return SECRETISH.matcher(s).replaceAll("<redacted>");
-    }
+    private static String redact(String s) { return new com.medabe.storage.agent.Redactor().apply(s); }
 
     /** Chi giu truong duoc phep; che bi mat trong mo ta. KHONG co truong nao cua ho so benh nhan di qua day. */
     private List<Map<String, Object>> redactEvents(List<SecurityEvent> evs) {
         List<Map<String, Object>> out = new ArrayList<>();
+        var redactor = new com.medabe.storage.agent.Redactor();        // chung mot bo bi danh cho ca nhom su kien
         for (SecurityEvent e : evs) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", e.id);
             m.put("ts", e.ts == null ? null : e.ts.toString());
             m.put("type", e.type);
             m.put("severity", e.severity);
-            m.put("detail", redact(e.detail));
+            m.put("detail", redactor.apply(e.detail));
             out.add(m);
         }
         return out;
@@ -146,7 +140,9 @@ public class AiAnalysisService {
         try {
             String prompt = buildPrompt(redacted);
             callTimes.addLast(Instant.now(clock));
-            GeminiClient.Result r = client.generate(props.aiModel(), props.geminiApiKey(), prompt, props.aiTimeoutMs());
+            var reply = gate.call(prompt, "su-kien-an-ninh", "admin", null);
+            GeminiClient.Result r = reply.result();
+            if (r == null) return state("quota", "Khong goi AI: " + reply.refusal());
             if (r.httpStatus() == 429) { backoffUntil = Instant.now(clock).plus(2, ChronoUnit.MINUTES); return state("quota", "Gemini bao het quota (429). Luat bao ve van chay binh thuong."); }
             if (r.text() == null) return state("error", "Loi goi Gemini: " + redact(r.error()));
             Map<String, Object> analysis = validate(r.text());

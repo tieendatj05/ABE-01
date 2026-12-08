@@ -133,7 +133,33 @@ npm run thu:tancong       # diễn tập: gửi vài mẫu tấn công vào chí
 
 Tin gửi ra ngoài chỉ gồm loại sự cố, IP nguồn và giờ (không có dữ liệu bệnh nhân, không có nội dung yêu cầu). Nhiều phát hiện từ cùng một IP được gộp: tối đa 1 tin mỗi 5 phút cho mỗi IP và 20 tin mỗi giờ. Đổi chế độ trong `data-research/cau-hinh-may-chu.json`: `"baoVeWeb": {"cheDo": "block" | "monitor" | "off", "choPhep": ["192.168.1.10"]}`.
 
-Giới hạn: chỉ xét **đường dẫn, tham số và tiêu đề** (không đọc thân yêu cầu); kiểu tấn công mới hoặc lạm dụng đúng quyền sẽ lọt; không chống được tấn công từ chối dịch vụ ở tầng mạng; nhiều người chung một IP (NAT) có thể bị khoá chung; danh sách khoá mất khi khởi động lại; Telegram cần Internet. Kênh Telegram mới kiểm bằng **máy chủ Telegram giả**, chưa gửi thật; việc khoá IP mới kiểm bằng IP giả lập, **chưa** thử từ máy thứ hai thật.
+Giới hạn: xét đường dẫn, tham số, tiêu đề và các ô chữ tự do trong thân JSON (tối đa 64 KB; ảnh, bản mã và tệp lớn không xét); kiểu tấn công mới hoặc lạm dụng đúng quyền sẽ lọt; không chống được tấn công từ chối dịch vụ ở tầng mạng; nhiều người chung một IP (NAT) có thể bị khoá chung; Telegram cần Internet. Lệnh khoá được lưu lại nên khởi động lại không mất; khoá quá 50 địa chỉ trong 10 phút thì ngừng khoá thêm và báo người vận hành. Kênh Telegram mới kiểm bằng **máy chủ Telegram giả**, chưa gửi thật; việc khoá IP mới kiểm bằng IP giả lập, **chưa** thử từ máy thứ hai thật.
+
+## Hệ nhiều agent: quyền, phê duyệt, giới hạn, điều kiện dừng
+
+Máy chủ có 6 agent. Mọi thao tác của agent đi qua **một cửa kiểm soát** trong mã (`security/storage/src/main/java/com/medabe/storage/agent/AgentGovernor.java`): kiểm quyền, giới hạn số lượt, trạng thái tắt/dừng, rồi ghi nhật ký. Chỉ agent phân tích có thể dùng mô hình AI; các agent còn lại chạy theo luật.
+
+| Agent | Tác vụ | Được làm gì | Ai phê duyệt |
+|---|---|---|---|
+| Điều phối | Gom dấu hiệu thành sự cố, báo khẩn, nêu đề xuất | Đọc sự kiện/nhật ký, ghi sự cố, cảnh báo, đề xuất | Không đổi gì trong hệ thống |
+| Canh gác web | Chặn tấn công web | Từ chối yêu cầu, khoá IP tối đa 24 giờ | Tự động; quản trị mở khoá được |
+| Bảo vệ thiết bị | Chặn thiết bị bất thường | Khoá thiết bị, tắt đăng ký tự do | Tự động; quản trị mở lại |
+| Giám sát toàn vẹn khoá | Tìm người vừa bọc lại khoá khi có người không giải mã được | Đọc lịch sử bọc lại (không đọc được bệnh án), đề xuất | Không tự sửa |
+| Phân tích (AI hoặc luật) | Giải thích sự cố, gợi ý một hành động trong danh sách | Gửi dữ liệu **đã che** cho mô hình, đề xuất | Chỉ gợi ý |
+| Ứng phó | Thực thi việc đã duyệt | Khoá IP 7 ngày, hạn chế tài khoản, khôi phục khoá header/bản ghi, tắt truy cập từ xa | **Quản trị duyệt từng việc, kèm lý do** |
+
+- Không agent nào được đọc/giải mã bệnh án, đổi chính sách ABE, cấp khoá, xoá dữ liệu, tạo tài khoản hay chạy lệnh hệ điều hành.
+- Giới hạn mặc định: 60 sự cố và 20 đề xuất mỗi giờ; 10 hành động đã duyệt mỗi giờ; 20 lượt khoá thiết bị mỗi giờ; AI 20 lượt/giờ, 100 lượt/ngày, 200 000 token/ngày; đề xuất hết hạn sau 24 giờ (đổi bằng các biến `MEDABE_AGENTS_*`).
+- **Dừng khẩn cấp**: các agent chỉ còn theo dõi và cảnh báo; địa chỉ đang bị khoá được thả; không gọi AI, không thực thi đề xuất.
+- Màn **Quản trị → Agent**: duyệt/từ chối đề xuất, xem sự cố, bật/tắt từng agent, xem nhật ký (kèm câu lệnh đã gửi cho AI, số token), tải bản khai báo agent (`.md`) sinh từ đúng các giới hạn đang chạy và số đo trong CSDL.
+
+```bash
+npm run agent:baocao                 # xuất bản khai báo agent (khi máy chủ đang chạy)
+npm run agent:dung                   # dừng khẩn cấp mọi agent
+npm run agent:chay -- "lý do"        # cho chạy lại
+```
+
+Mô hình AI **tắt mặc định**. Bật bằng biến môi trường `MEDABE_AI_ENABLED=true` và `GEMINI_API_KEY` trước khi chạy máy chủ (dữ liệu sự cố đã che địa chỉ/tài khoản/mã sẽ được gửi tới Google). Chưa bật thì agent phân tích dùng luật viết sẵn. Phần gọi AI mới kiểm bằng **mô hình giả**, chưa chạy với khoá API thật.
 
 ## Phụ thuộc và tiêu đề bảo mật
 
@@ -144,4 +170,5 @@ Giới hạn: chỉ xét **đường dẫn, tham số và tiêu đề** (không 
 ## Giới hạn đã biết
 
 Khoá/bản mã đã sao chép vẫn mở được dữ liệu cũ (đặc tính của ABE); app web từ máy khác được chuyển sang HTTPS (cổng 5443) và có SRI + CSP, nhưng từ chính máy chủ vẫn dùng HTTP loopback; mặc định 3 nút cấp khoá chạy chung một máy (có công cụ tách ở mục trên, chưa kiểm chứng trên nhiều máy thật).
+**Khoá bọc rác** (W8): máy chủ không có khoá giải mã nên ngay sau khi epoch đổi, người đọc đầu tiên vẫn có thể ghi khoá hỏng; lúc khác thì bị từ chối. Chỉ phát hiện khi người khác mở không được, rồi quản trị duyệt khôi phục (tab *Agent*).
 **Nút cấp khoá tin đánh giá của backend** (luồng nghiên cứu, W9): **mặc định** nút vẫn cấp đúng danh sách thuộc tính mà backend trả về, nên tách nút chỉ chống được việc đánh cắp share/ổ đĩa ở một nơi, **không** chống được kẻ chiếm chính backend. Đã có chế độ vá **tùy chọn, mặc định tắt**: *nút độc lập* (`--nut-doc-lap`, xem mục dưới). Chi tiết và cách tái hiện: mục 9 và 13.4 của báo cáo.

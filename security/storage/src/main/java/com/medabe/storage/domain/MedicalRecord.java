@@ -31,6 +31,10 @@ public class MedicalRecord {
     @JdbcTypeCode(SqlTypes.LONGVARCHAR) @Column(length = 4096) public String parentWrap;
     @JdbcTypeCode(SqlTypes.LONGVARCHAR) @Column(length = 33_554_432) public String envelope;
     @JdbcTypeCode(SqlTypes.LONGVARCHAR) @Column(length = 33_554_432) public String prevEnvelope;
+    /** Phan khoa boc (abe, wrapIv, wrappedDek) TRUOC lan boc lai dau tien; null = chua tung boc lai. */
+    @JdbcTypeCode(SqlTypes.LONGVARCHAR) @Column(length = 1_048_576) public String origKeys;
+    /** Tai khoan thuc hien lan boc lai gan nhat. */
+    public String rewrappedBy;
     public Instant createdAt;
     public Instant updatedAt;
     public MedicalRecord() {}

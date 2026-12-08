@@ -51,6 +51,11 @@ const ACTIONS: Record<string, Def> = {
   'v2.web.block': ['high', 'abuse', 'Agent đã KHOÁ một địa chỉ đang tấn công web'],
   'v2.web.attack.high': ['high', 'abuse', 'Phát hiện tấn công web nguy hiểm'],
   'v2.web.attack': ['warn', 'abuse', 'Phát hiện yêu cầu nghi tấn công web'],
+  'v2.agent.approve': ['info', 'admin', 'Quản trị duyệt một đề xuất của agent'],
+  'v2.agent.reject': ['info', 'admin', 'Quản trị từ chối đề xuất của agent'],
+  'v2.agent.stop': ['warn', 'admin', 'Dừng khẩn cấp hoặc cho agent chạy lại'],
+  'v2.agent.toggle': ['warn', 'admin', 'Bật hoặc tắt một agent'],
+  'v2.agent.incident.close': ['info', 'admin', 'Quản trị đóng một sự cố'],
   'web-guard.unblock': ['info', 'admin', 'Quản trị mở khoá một địa chỉ'],
 };
 

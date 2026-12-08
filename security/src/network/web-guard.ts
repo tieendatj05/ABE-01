@@ -50,13 +50,17 @@ export interface WebGuardOptions {
   now?: () => number;
 }
 export interface Refusal { code: 'IP_BLOCKED' | 'REQUEST_BLOCKED'; retryAfterSeconds: number }
+/** Trạng thái của agent trên Spring: paused = dừng khẩn cấp hoặc agent canh gác web bị tắt. */
+export interface ServerGuardState { paused: boolean; bans: { ip: string; until: string }[] }
 
 interface Ban { until: number; since: number; reported: boolean }
 
 export type WebGuard = ReturnType<typeof createWebGuard>;
 
 export function createWebGuard(o: WebGuardOptions = {}) {
-  const mode = o.mode ?? 'block';
+  const configured = o.mode ?? 'block';
+  let paused = false;
+  const effective = () => (configured === 'block' && paused ? 'monitor' : configured);
   const now = o.now ?? Date.now;
   const banMinutes = o.banMinutes ?? 15;
   const notFound = o.notFound ?? { threshold: 30, windowMs: 60_000 };
@@ -87,7 +91,7 @@ export function createWebGuard(o: WebGuardOptions = {}) {
   const emit = (e: GuardEvent, onSent?: () => void) => { void Promise.resolve(o.report?.(e)).then((ok) => { if (ok) onSent?.(); }).catch(() => undefined); };
 
   function ban(ip: string, rule: string) {
-    if (blockedSeconds(ip) > 0 || bans.size >= MAX_TRACKED) return;
+    if (paused || blockedSeconds(ip) > 0 || bans.size >= MAX_TRACKED) return;
     const times = (banCount.get(ip) ?? 0) + 1;
     banCount.set(ip, times);
     const minutes = times === 1 ? banMinutes : times === 2 ? banMinutes * 4 : 24 * 60;
@@ -107,6 +111,7 @@ export function createWebGuard(o: WebGuardOptions = {}) {
     blockedSeconds,
     /** null = cho đi tiếp. */
     check(rawIp: string, p: Probe): Refusal | null {
+      const mode = effective();
       if (mode === 'off') return null;
       const ip = clean(rawIp);
       const blocking = mode === 'block';
@@ -128,18 +133,26 @@ export function createWebGuard(o: WebGuardOptions = {}) {
     /** Gọi khi phản hồi 404: nhiều đường dẫn không tồn tại liên tiếp = đang quét. */
     observeNotFound(rawIp: string) {
       const ip = clean(rawIp);
+      const mode = effective();
       if (mode === 'off' || !bannable(ip) || hits(`nf|${ip}`, notFound.windowMs) < notFound.threshold) return;
       if (mode === 'block') ban(ip, 'QUET_DUONG_DAN');
       attack(ip, 'QUET_DUONG_DAN', 'CRITICAL', `${notFound.threshold} đường dẫn không tồn tại trong ${notFound.windowMs / 1000} giây`);
     },
     /**
-     * Quản trị bấm "Mở khoá" trên Spring thì tầng này cũng mở: bỏ những IP mà Spring đã nhận báo cáo nhưng nay không còn trong danh sách khoá.
-     * `activeOnServer` ném lỗi (Spring không trả lời) thì giữ nguyên.
+     * Đồng bộ với Spring (nơi giữ quyết định): dừng khẩn cấp → chỉ ghi nhận và gỡ hết; địa chỉ Spring đang khoá (kể cả khoá 7 ngày đã duyệt)
+     * cũng bị khoá ở tầng này; Quản trị "Mở khoá" thì tầng này cũng mở. `serverState` ném lỗi (Spring không trả lời) thì giữ nguyên.
      */
-    async syncUnblocks(activeOnServer: () => Promise<string[]>) {
+    async sync(serverState: () => Promise<ServerGuardState>) {
+      const state = await serverState();
+      paused = state.paused;
+      if (paused) { bans.clear(); banCount.clear(); return; }
+      const active = new Set(state.bans.map((b) => b.ip));
       const candidates = [...bans].filter(([ip, b]) => b.reported && blockedSeconds(ip) > 0 && now() - b.since > 5000);
-      if (!candidates.length) return;
-      const active = new Set(await activeOnServer());
+      for (const b of state.bans) {
+        const until = Date.parse(b.until);
+        const local = bans.get(b.ip);
+        if (until > now() && bannable(b.ip) && bans.size < MAX_TRACKED && (!local || local.until < until)) bans.set(b.ip, { since: local?.since ?? now(), until, reported: true });
+      }
       for (const [ip, b] of candidates) {
         if (active.has(ip) || bans.get(ip) !== b) continue;
         bans.delete(ip); banCount.delete(ip);
@@ -156,10 +169,11 @@ export function springLink(fetchFn: typeof fetch, baseUrl: string, serviceToken:
       const r = await fetchFn(`${baseUrl}/api/events`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-service-token': serviceToken }, body: JSON.stringify({ source: 'web:giao-dien', ...e }) });
       return r.ok;
     },
-    activeBans: async () => {
+    state: async (): Promise<ServerGuardState> => {
       const r = await fetchFn(`${baseUrl}/api/admin/guard`, { headers: { 'x-admin-token': adminToken } });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return ((await r.json()) as { bans: { ip: string }[] }).bans.map((b) => b.ip);
+      const j = (await r.json()) as { paused?: boolean; bans: { ip: string; until: string }[] };
+      return { paused: j.paused === true, bans: j.bans };
     },
   };
 }
